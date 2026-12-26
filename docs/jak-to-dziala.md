@@ -1,6 +1,6 @@
 # Realizator podcastowy: jak to działa
 
-Wtyczka `moonbase.podcast`, wersja 0.1.0, API wtyczek 1.
+Wtyczka `moonbase.podcast`, wersja 0.2.0, API wtyczek 1.
 
 ## Co robi
 
@@ -46,7 +46,7 @@ Prawdziwe wiadomości programu. Anna mówi, na Programie jest ujęcie ogólne. `
 > {"type":"hello","api":1,"bridge":{"version":"0.4.0"}}
 < {"type":"ready","api":1}
 > {"type":"state","mode":"auto","paused":false,"canCut":true,"programSceneId":"s-wide","session":"running","cause":"start"}
-< {"type":"next","id":"n-1","sceneId":"s-anna","inMs":500,"reason":{"code":"speaker","personId":"anna","cameraId":"cam-anna"}}
+< {"type":"next","id":"n-1","sceneId":"s-anna","inMs":1000,"reason":{"code":"speaker","personId":"anna","cameraId":"cam-anna"}}
 < {"type":"cut","sceneId":"s-anna","next":"n-1","reason":{"code":"speaker","personId":"anna","cameraId":"cam-anna"}}
 > {"type":"cut.result","sceneId":"s-anna","ok":true}
 ```
@@ -67,14 +67,26 @@ Dwa narzędzia to kary. Mnożą ocenę przez `1 - waga/5 × (1 - wartość)`, gd
 
 ### Kto mówi (`speaker`, waga 5)
 
-Mierzy: poziom RMS mikrofonów z przypisaną osobą, po suwaku i wyciszeniu miksera.
+Mierzy: poziom RMS mikrofonów z przypisaną osobą, po suwaku i wyciszeniu miksera. Uwaga: dla mikrofonu mono z panoramą na środku miernik Bridge pokazuje o 3 dB mniej, niż ma sam sygnał. Progi odnoszą się do tego, co pokazuje Bridge.
 
-Osoba mówi, gdy jej mikrofon:
+Każdy odczyt (około 15 na sekundę) przechodzi trzy kroki.
 
-1. ma co najmniej próg mowy (domyślnie -40 dB), i
-2. jest najwyżej 12 dB cichszy od najgłośniejszego mikrofonu (to odsiewa przesłuch).
+**1. Czy to głos.** Mikrofon słyszy głos swojej osoby, gdy:
 
-Po ostatnim takim odczycie osoba liczy się jeszcze przez czas podtrzymania (domyślnie 1000 ms).
+- ma co najmniej próg mowy (domyślnie -40 dB), i
+- jest cichszy od najgłośniejszego mikrofonu najwyżej o `Przesłuch` (domyślnie 10 dB). Cichszy słyszy tylko cudzy głos.
+
+**2. Czy ta osoba mówi.** Potrzeba `Czas do uznania mowy` (domyślnie 300 ms) głosu bez długiej przerwy. Przerwa do 300 ms (oddech między słowami) nie zaczyna liczenia od nowa. Pojedyncze sylaby, stuknięcia i chwilowy przesłuch nie wystarczają.
+
+**3. Kto ma głos.** To decyduje, kto liczy się jako mówiący:
+
+- Gdy nikt nie ma głosu, dostaje go ten, kto mówi (dwie osoby zaczynające razem liczą się obie).
+- Kto ma głos, zachowuje go, dopóki mówi. Druga osoba, która się wtrąca ("mhm", "tak, ale"), nie jest liczona.
+- Gdy druga osoba mówi razem z pierwszą przez `Rozmowa naraz` (domyślnie 1500 ms), liczą się obie: to rozmowa i ujęcie ogólne.
+- Gdy ten, kto ma głos, przerwie na ponad 300 ms, a ktoś inny mówi, głos przechodzi od razu, bez ujęcia ogólnego.
+- Gdy nikt nie mówi, osoba liczy się jeszcze przez czas podtrzymania (domyślnie 1000 ms). Potem jest cisza.
+
+`Rozmowa naraz` = 0 wyłącza tę zasadę: liczy się każdy, kto mówił w czasie podtrzymania (jak w wersji 0.1.0).
 
 | Sytuacja | Wartość dla sceny |
 | --- | --- |
@@ -82,9 +94,9 @@ Po ostatnim takim odczycie osoba liczy się jeszcze przez czas podtrzymania (dom
 | scena nie pokazuje nikogo z mówiących | 0 |
 | scena pokazuje mówiących | 0,5 + 0,5 × (pokazani / mówiący) |
 
-Ustawiasz: włączone, waga, próg mowy (-60 do 0 dB), podtrzymanie (0 do 5000 ms).
+Ustawiasz: włączone, waga, próg mowy (-60 do 0 dB), podtrzymanie (0 do 5000 ms), przesłuch (3 do 30 dB), czas do uznania mowy (0 do 1000 ms), rozmowa naraz (0 do 5000 ms).
 
-Sygnały: `speaking` (mówi albo nie) i `audio_level` (poziom: -60 dB to 0, 0 dB to 1).
+Sygnały: `speaking` (liczy się jako mówiący, po wszystkich trzech krokach) i `audio_level` (surowy poziom: -60 dB to 0, 0 dB to 1).
 
 ### Rodzaj ujęcia (`shot`, waga 3)
 
@@ -133,16 +145,20 @@ Jeśli brakuje biblioteki albo modelu, albo nie da się ich załadować, narzęd
 Oceny liczone są 20 razy na sekundę, w każdym trybie. Cięcie i zapowiedź tylko wtedy, gdy Bridge mówi, że wolno ciąć (`canCut`).
 
 1. Wtyczka szuka najlepszej sceny. Musi być lepsza od obecnej o co najmniej przewagę do zmiany (0,15).
-2. Cięcie nie może być wcześniej niż: teraz + zapowiedź (500 ms), ostatnia zmiana Programu + najkrótsze ujęcie (3000 ms), koniec blokady po Twoim wyborze.
+2. Cięcie nie może być wcześniej niż: teraz + zapowiedź (1000 ms), ostatnia zmiana Programu + najkrótsze ujęcie (3000 ms), koniec blokady po Twoim wyborze.
 3. Wysyła `next` z czasem `inMs` do cięcia.
 4. Cały czas sprawdza, czy scena dalej prowadzi. Jeśli nie, wycofuje zapowiedź.
 5. Gdy czas minie, wysyła `cut`.
 
 Przy zapowiedzi ustawionej na 0 i minionym najkrótszym ujęciu cięcie następuje od razu, bez `next`.
 
-### Dlaczego zapowiedź 500 ms
+### Równe oceny
 
-To mniej więcej czas reakcji człowieka i odsiewa bardzo krótkie przeskoki ocen. Nie odsiewa kaszlnięcia, bo podtrzymanie głosu (1000 ms) trzyma krótki dźwięk jako mowę. Jeśli chcesz mieć czas na anulowanie, zwiększ zapowiedź.
+Gdy kilka scen ma tę samą ocenę, wygrywa ta, która pokazuje więcej osób, potem ta z wyższym średnim priorytetem kamer, potem wcześniejsza na liście. Dzięki temu w ciszy na Program trafia ujęcie ogólne ze wszystkimi, a nie ujęcie części stołu.
+
+### Dlaczego zapowiedź 1000 ms
+
+Na obu nagraniach testowych daje mniej cięć i więcej zbliżeń mówcy niż 500 ms (tabele niżej), a Ty masz sekundę na anulowanie. Krótkie dźwięki odsiewa wcześniej czas do uznania mowy.
 
 ### Przykład z liczbami
 
@@ -156,7 +172,7 @@ Mówi Anna:
 | Ogólne | 1 | 0 | 0,5 | (5 + 0 + 0,5) / 9 = 0,61 |
 | Marek | 0 | 0 | 0,75 | 0,75 / 9 = 0,08 |
 
-Na Programie jest Ogólne. Anna prowadzi o 0,36, więcej niż 0,15. Wtyczka zapowiada scenę Anny i po 500 ms tnie.
+Na Programie jest Ogólne. Anna prowadzi o 0,36, więcej niż 0,15. Wtyczka zapowiada scenę Anny i po 1000 ms tnie.
 
 Cisza: Ogólne 0,67, zbliżenia 0,36. Po najkrótszym ujęciu wraca ujęcie ogólne.
 
@@ -164,9 +180,9 @@ Twarz Anny znika (waga 3): jej scena ma 0,97 × 0,4 = 0,39. Ogólne prowadzi o 0
 
 Obiektyw Anny zasłonięty (waga 5): jej scena ma 0.
 
-### Uwaga: zmiana mówcy bez pauzy
+### Zmiana mówcy
 
-Marek zaczyna w chwili, gdy Anna kończy. Przez 1 s (podtrzymanie) oboje liczą się jako mówiący. Wtedy prowadzi Ogólne (0,94 wobec 0,50). Przy domyślnych ustawieniach wtyczka idzie więc na Ogólne, czeka 3 s (najkrótsze ujęcie) i dopiero idzie na Marka. Zapowiedź dłuższa niż podtrzymanie (np. 1200 ms) omija Ogólne, ale reakcja jest wolniejsza. Krótsze podtrzymanie też to zmienia.
+Marek zaczyna w chwili, gdy Anna kończy. Przez pierwsze 300 ms Anna nadal ma głos (to może być oddech). Potem głos przechodzi na Marka: wtyczka zapowiada jego zbliżenie i tnie po zapowiedzi, nie wcześniej niż po najkrótszym ujęciu. Ujęcie ogólne pojawia się, gdy mówią naraz dłużej niż `Rozmowa naraz`, albo w ciszy.
 
 ### Ile trwa reakcja
 
@@ -174,9 +190,9 @@ Przy domyślnych ustawieniach, gdy najkrótsze ujęcie już minęło:
 
 | Zdarzenie | Około |
 | --- | --- |
-| ktoś zaczyna mówić | 0,5 s |
-| zasłonięty obiektyw | 1,5 do 2 s |
-| brak twarzy | 2,5 do 3 s |
+| ktoś zaczyna mówić (po ciszy albo po kimś) | 1,3 s |
+| zasłonięty obiektyw | 2 do 2,5 s |
+| brak twarzy | 3 do 3,5 s |
 
 ### Twój udział
 
@@ -216,10 +232,76 @@ Domyślnie wyłączone (0). Gdy włączone: po tym czasie wtyczka pokazuje inną
 | Najkrótsze ujęcie | 500 do 20000 ms | 3000 |
 | Najdłuższe ujęcie | 0 do 120000 ms | 0 (bez limitu) |
 | Przewaga do zmiany | 0 do 0,5 | 0,15 |
-| Zapowiedź przed zmianą | 0 do 5000 ms | 500 |
+| Zapowiedź przed zmianą | 0 do 5000 ms | 1000 |
 | Twój wybór sceny | 1000 do 60000 ms | 8000 |
 
-Razem z narzędziami to 21 pól.
+Razem z narzędziami to 24 pola.
+
+## Strojenie na nagraniu
+
+Narzędzie `examples/evaluate.rs` przepuszcza paczkę symulacji przez realizator bez Bridge i w kilka sekund mówi, co trafiłoby na Program. Czas jest wirtualny, poziomy liczone jak w Bridge, każde cięcie przyjęte. Obrazów nie ma, więc zasłonięcie i twarz nie działają.
+
+```bash
+cargo run --release --example evaluate -- ../symulacje/ami-IS1009a-3min --phases 5
+cargo run --release --example evaluate -- ../symulacje/ami-IS1009a-3min --set speaker.overlapMs=500
+```
+
+`--set klucz=wartość` zmienia ustawienie, `--json` daje wynik dla skryptów, `--trace 19-28` pokazuje poziomy i mówiących odczyt po odczycie, `--phases 5` uśrednia pięć przebiegów z przesuniętymi odczytami.
+
+Sprawdzenie narzędzia (na wersji 0.1.0): po podaniu mu poziomów zapisanych z prawdziwego przebiegu z Bridge dało te same 32 cięcia i te same czasy na scenach. Z samych plików WAV wychodziły 34 cięcia i mówca na Programie przez 93% czasu (zbliżenie 38%, ogólne 55%), wobec 94% (30% i 64%) w prawdziwym przebiegu. Różnica bierze się głównie z chwil odczytu (tamta wersja migotała i była na nie bardzo wrażliwa), a po części z definicji (cięcia z prawdziwego przebiegu mierzone tym narzędziem: 96%, 33%, 63%).
+
+**Definicje.** "Jeden mikrofon wyraźnie dominuje": w oknie 500 ms ma co najmniej -35 dB i o 10 dB więcej niż każdy inny. "Zmiana mówcy": ktoś dominuje przez 1 s i nikt inny w tym czasie.
+
+### Wyniki
+
+Średnie z 5 przebiegów. Ustawienia mówcy dobrano na 3 minutach, 14 minut to sprawdzian (zawiera te 3 minuty, więc nie jest w pełni niezależny). Cztery kolumny z procentami to udział czasu, w którym jeden mikrofon dominuje: "mówca" = zbliżenie + ogólne z nim, "kto inny" = reszta. Wiersze poniżej domyślnych zmieniają jedną rzecz.
+
+**3 minuty**
+
+| Ustawienia | Cięć | Mediana ujęcia | Zbliżenie mówcy | Ogólne z mówcą | Mówca na Programie | Kto inny | Opóźnienie | Zmian bez zbliżenia |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.1.0 | 34 | 4,0 s | 38% | 55% | 93% | 7% | 4,6 s | 3,8 z 13 |
+| **0.2.0 domyślne** | 19 | 6,8 s | **81%** | 4% | **86%** | 14% | 1,3 s | 1 z 13 |
+| Rozmowa naraz 0 | 32 | 4,5 s | 61% | 29% | 90% | 10% | 2,9 s | 2 z 13 |
+| Rozmowa naraz 500 | 27 | 4,5 s | 70% | 20% | 90% | 10% | 2,3 s | 1,2 z 13 |
+| Zapowiedź 500 | 29 | 4,8 s | 76% | 8% | 83% | 17% | 1,3 s | 1 z 13 |
+| Najkrótsze ujęcie 2000 | 19 | 7,1 s | 83% | 3% | 86% | 14% | 1,3 s | 1 z 13 |
+
+**14 minut**
+
+| Ustawienia | Cięć | Mediana ujęcia | Zbliżenie mówcy | Ogólne z mówcą | Mówca na Programie | Kto inny | Opóźnienie | Zmian bez zbliżenia |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.1.0 | 172 | 3,6 s | 40% | 51% | 91% | 9% | 3,2 s | 11,2 z 43 |
+| **0.2.0 domyślne** | 104 | 4,7 s | **75%** | 9% | **84%** | 16% | 1,9 s | 1,6 z 43 |
+| Rozmowa naraz 0 | 130 | 4,4 s | 60% | 29% | 89% | 11% | 2,7 s | 4,8 z 43 |
+| Rozmowa naraz 500 | 116 | 4,4 s | 68% | 19% | 88% | 12% | 2,3 s | 2,8 z 43 |
+| Zapowiedź 500 | 143 | 3,6 s | 69% | 15% | 84% | 16% | 1,8 s | 1,8 z 43 |
+| Najkrótsze ujęcie 2000 | 114 | 4,0 s | 77% | 8% | 86% | 14% | 1,7 s | 1 z 43 |
+
+**Coś za coś.** Stara wersja częściej miała mówcę w kadrze (ujęcie ogólne obejmuje wszystkich). Nowa częściej pokazuje go z bliska i mniej skacze, ale przy zmianie mówcy zostaje na poprzedniej osobie, aż nowa zostanie uznana i minie najkrótsze ujęcie. Część czasu "kto inny" to krótkie wtrącki, których celowo nie śledzi. Jeśli wolisz mieć mówcę zawsze w kadrze, ustaw `Rozmowa naraz` na 500 albo 0.
+
+### Dlaczego takie wartości domyślne
+
+- **Przesłuch 10 dB** (dawniej stałe 12): mikrofon blisko ust słyszy sąsiada zwykle o ponad 10 dB ciszej, a dwie osoby mówiące naraz rzadko różnią się bardziej. Na tych nagraniach 8, 10 i 12 dają prawie to samo.
+- **Czas do uznania mowy 300 ms**: więcej niż jedna sylaba albo stuknięcie, mniej niż krótkie zdanie. 200 do 400 ms dają prawie to samo.
+- **Rozmowa naraz 1500 ms**: dłużej niż "mhm" i "no tak", krócej niż prawdziwa wymiana zdań. Od 1500 do 3000 ms wynik prawie się nie zmienia.
+- **Zapowiedź 1000 ms**: mniej cięć, więcej zbliżeń, czas na anulowanie.
+- **Próg mowy -40 dB** bez zmian.
+
+To nagranie to spotkanie ze słuchawkami, nie podcast. W swoim pokoju sprawdź przede wszystkim próg i przesłuch.
+
+### Co ruszyć
+
+| Objaw | Ruch |
+| --- | --- |
+| Za często ujęcie ogólne | zwiększ `Rozmowa naraz` (2500); zmniejsz `Przesłuch` (8) |
+| Ogólne nie pojawia się, choć rozmawiają, albo mówcy często nie ma w kadrze | zmniejsz `Rozmowa naraz` (500); zwiększ `Przesłuch` (15) |
+| Za wolno reaguje | zmniejsz `Zapowiedź przed zmianą` (500), potem `Najkrótsze ujęcie` (2000) i `Czas do uznania mowy` (200) |
+| Za dużo skacze | zwiększ `Najkrótsze ujęcie` (4000), potem `Zapowiedź przed zmianą` (1500) |
+| Cięcia na osobę, która milczy | zmniejsz `Przesłuch` (8) albo podnieś `Próg mowy` (o 3 do 5 dB); włącz bramkę szumów w kanale |
+| Cicha osoba nie jest zauważana | obniż `Próg mowy` (-45) albo podgłośnij jej kanał; zwiększ `Przesłuch` |
+
+Próg ustaw tak, żeby w "Mowa" na tablicy nic się nie świeciło, gdy wszyscy milczą.
 
 ## Obrazy z kamer
 
@@ -258,6 +340,7 @@ Pełne teksty licencji: `THIRD-PARTY-NOTICES.txt` i folder `models` w paczce.
 | `src/face_model.rs` | ładowanie i uruchamianie modelu |
 | `src/main.rs`, `src/runtime/` | wątki: stdin, stdout, obrazy, model |
 | `tests/` | manifest, udawany Bridge, prawdziwy model |
+| `examples/evaluate.rs` | ocena realizatora na nagraniu (narzędzie dla programisty, nie ma go w paczce) |
 | `tools/`, `justfile`, `packaging/` | pobieranie, budowanie, paczki |
 
 Logika nie używa zegara ani sieci: czas dostaje jako liczbę. Dzięki temu testy są szybkie i powtarzalne. Wyjątek: `face_model.rs` czyta pliki modelu.
@@ -267,7 +350,7 @@ Logika nie używa zegara ani sieci: czas dostaje jako liczbę. Dzięki temu test
 ```bash
 just lint          # format i clippy
 just test          # testy
-just package       # Linux: dist/moonbase-podcast-0.1.0-linux-x86_64/ i .tar.gz
+just package       # Linux: dist/moonbase-podcast-0.2.0-linux-x86_64/ i .tar.gz
 just package-win   # Windows (z WSL, przez cargo-xwin): folder i .zip
 ```
 
@@ -302,8 +385,8 @@ Sprawdzone 26.12.2026:
 
 Nie sprawdzono:
 
-- współpracy z prawdziwym Bridge i Studio (testy udają Bridge),
-- prawdziwych kamer i mikrofonów, więc progi mogą wymagać strojenia,
+- wersji 0.2.0 pod prawdziwym Bridge (0.1.0 działała pod nim na nagranych kamerach i mikrofonach; 0.2.0 sprawdzono narzędziem i testami),
+- prawdziwych kamer, mikrofonów podcastowych ani prawdziwego pokoju: progi dobrano na jednym nagraniu spotkania ze słuchawkami,
 - zużycia procesora i pamięci całej wtyczki,
 - komputera z Windows bez Visual C++ Redistributable,
 - Linuksa innego niż Ubuntu 24.04 (program wymaga glibc 2.34 lub nowszego).
@@ -315,5 +398,6 @@ Ograniczenia:
 - Gładka jasna ściana w kadrze może wyglądać jak zasłonięty obiektyw.
 - Gdy wyłączysz wszystkie trzy narzędzia oceniające (mówi, ujęcie, priorytet), wtyczka nie tnie wcale.
 - Kamera bez obrazu od Bridge nie dostaje kar.
-- Zmiana mówcy bez pauzy idzie przez ujęcie ogólne (opis wyżej).
+- Krótka wtrącka (poniżej `Rozmowa naraz`) nie zmienia ujęcia, także gdy jest ważna.
+- Jeśli przesłuch jest mniejszy niż `Przesłuch`, mikrofon poprzedniej osoby "mówi" cudzym głosem i zmiana się opóźnia.
 - Paczki nie są podpisane.

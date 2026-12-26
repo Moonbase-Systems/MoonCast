@@ -42,6 +42,10 @@ checks size and SHA-256 (pins in `tools/pins.sh`). No binary or model is in git.
 The host tests can run on another system than the one that built them: set
 `MOONBASE_PLUGIN_PROGRAM` to the program to test.
 
+`cargo run --release --example evaluate -- <pack dir> [--set key=value] [--phases 5] [--json]`
+plays a simulation pack (`symulacja.json` and WAV files) through the director on a virtual clock and
+says what Program would have shown. It is a development tool and is not in the packages.
+
 ## Settings
 
 `manifest.json` is the source of truth; Studio draws its form from it.
@@ -51,11 +55,14 @@ The host tests can run on another system than the one that built them: set
 | `minShotMs` | 500..20000 ms | 3000 | Shortest shot |
 | `maxShotMs` | 0..120000 ms | 0 (off) | Longest shot |
 | `switchMargin` | 0..0.5 | 0.15 | Lead a scene needs to take over |
-| `cutDelayMs` | 0..5000 ms | 500 | Announcement before a cut |
+| `cutDelayMs` | 0..5000 ms | 1000 | Announcement before a cut |
 | `operatorHoldMs` | 1000..60000 ms | 8000 | How long the operator's pick and a cancel are respected |
 | `speaker.enabled`, `.weight` | on/off, 0..5 | on, 5 | Who speaks |
 | `speaker.thresholdDb` | -60..0 dB | -40 | Level from which sound is speech |
 | `speaker.holdMs` | 0..5000 ms | 1000 | A voice counts this long after the last word |
+| `speaker.crosstalkDb` | 3..30 dB | 10 | A microphone this much quieter than the loudest one hears only bleed |
+| `speaker.attackMs` | 0..1000 ms | 300 | Voice needed before a person counts as speaking |
+| `speaker.overlapMs` | 0..5000 ms | 1500 | Talking over the speaker this long makes a conversation; 0 = at once |
 | `shot.enabled`, `.weight` | on/off, 0..5 | on, 3 | Close-up for one speaker, wide otherwise |
 | `priority.enabled`, `.weight` | on/off, 0..5 | on, 1 | Camera priority of the studio |
 | `occlusion.enabled`, `.weight` | on/off, 0..5 | on, 5 | Covered lens penalty |

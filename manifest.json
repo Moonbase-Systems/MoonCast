@@ -9,7 +9,7 @@
     "pl": "Pokazuje osobę, która mówi. Schodzi z zasłoniętej kamery i z kadru bez twarzy.",
     "en": "Shows who speaks. Leaves a covered camera and a picture without a face."
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "MoonBase",
   "run": {
     "windows-x86_64": {
