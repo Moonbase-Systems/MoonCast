@@ -72,7 +72,7 @@ struct Pack {
     duration_ms: u64,
     cameras: Vec<Camera>,
     /// Person and samples of each microphone.
-    microphones: Vec<(u64, Vec<f64>)>,
+    microphones: Vec<(u64, Vec<i16>)>,
 }
 
 fn options() -> Result<Options> {
@@ -132,8 +132,9 @@ fn manifest_keys() -> Result<Vec<String>> {
     Ok(keys)
 }
 
-/// The samples of a 16 bit mono PCM WAV file at 48 kHz, as -1..1.
-fn read_wav(path: &Path) -> Result<Vec<f64>> {
+/// The samples of a 16 bit mono PCM WAV file at 48 kHz. Kept as integers: a long pack in `f64`
+/// takes four times the memory.
+fn read_wav(path: &Path) -> Result<Vec<i16>> {
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let bad = || format!("{}: not a 16 bit mono 48 kHz PCM WAV", path.display());
     if bytes.get(0..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
@@ -155,7 +156,7 @@ fn read_wav(path: &Path) -> Result<Vec<f64>> {
                     .as_chunks::<2>()
                     .0
                     .iter()
-                    .map(|sample| f64::from(i16::from_le_bytes([sample[0], sample[1]])) / 32_768.0)
+                    .map(|sample| i16::from_le_bytes([sample[0], sample[1]]))
                     .collect());
             }
             _ => {}
@@ -219,10 +220,11 @@ fn db(mean_square: f64) -> f64 {
 }
 
 /// The level of `samples[end - length..end]`, as the mixer meter reads it.
-fn level(samples: &[f64], end: usize, length: usize) -> f64 {
+fn level(samples: &[i16], end: usize, length: usize) -> f64 {
     let end = end.min(samples.len());
     let start = end.saturating_sub(length);
-    db(samples[start..end].iter().map(|s| s * s).sum::<f64>() / length as f64)
+    let squares = samples[start..end].iter().map(|&s| (f64::from(s) / 32_768.0).powi(2));
+    db(squares.sum::<f64>() / length as f64)
 }
 
 fn sample_at(ms: u64) -> usize {

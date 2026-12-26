@@ -80,7 +80,7 @@ impl Config {
         let min_shot_ms = millis(number("minShotMs", 3000.0, 500.0, 20_000.0));
         let max_shot_ms = millis(number("maxShotMs", 0.0, 0.0, 120_000.0));
         let switch_margin = number("switchMargin", 0.15, 0.0, 0.5);
-        let cut_delay_ms = millis(number("cutDelayMs", 500.0, 0.0, 5000.0));
+        let cut_delay_ms = millis(number("cutDelayMs", 1000.0, 0.0, 5000.0));
         let operator_hold_ms = millis(number("operatorHoldMs", 8000.0, 1000.0, 60_000.0));
         let speech_threshold_db = number("speaker.thresholdDb", -40.0, -60.0, 0.0);
         let speaker_hold_ms = millis(number("speaker.holdMs", 1000.0, 0.0, 5000.0));

@@ -337,7 +337,7 @@ impl Director {
             .and_then(|id| self.scores.iter().find(|score| score.scene_id == id));
         let Some(current) = current else {
             // Program shows a scene that is not available: leave it at once.
-            if let Some(best) = decide::best(&self.scores) {
+            if let Some(best) = decide::best(&self.scores, &self.stage) {
                 let scene_id = best.scene_id.clone();
                 let reason = self.reason(&scene_id, false, now_ms);
                 self.cut(scene_id, None, reason, now_ms, out);
@@ -407,7 +407,7 @@ impl Director {
         let min_shot = self
             .last_change_ms
             .map_or(0, |last| last.saturating_add(self.config.min_shot_ms));
-        if let Some(better) = decide::target(&open, current, announced, self.config.switch_margin) {
+        if let Some(better) = decide::target(&open, current, announced, self.config.switch_margin, &self.stage) {
             return Some(Wish {
                 scene_id: better.scene_id.clone(),
                 earliest_ms: min_shot.max(self.hold_until_ms),
@@ -438,7 +438,7 @@ impl Director {
                         || (!focus.is_empty() && scene.people.is_superset(focus))
                 })
         });
-        decide::best(relief).map(|score| Wish {
+        decide::best(relief, &self.stage).map(|score| Wish {
             scene_id: score.scene_id.clone(),
             earliest_ms: due.max(min_shot),
             long_shot: true,

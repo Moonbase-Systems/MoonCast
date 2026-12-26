@@ -46,7 +46,7 @@ fn two_microphones_drive_the_program() {
     host.speak(LOUD, QUIET);
     let next = host.expect("next to Anna", 3000, |m| m["type"] == "next");
     assert_eq!(next["sceneId"], "scene-anna");
-    assert_eq!(next["inMs"], 500);
+    assert_eq!(next["inMs"], 1000);
     assert_eq!(
         next["reason"],
         json!({ "code": "speaker", "personId": "person-anna", "cameraId": "camera-1" })
@@ -55,7 +55,7 @@ fn two_microphones_drive_the_program() {
     let cut = host.cut(3000);
     assert_eq!((&cut["sceneId"], &cut["next"]), (&json!("scene-anna"), &next["id"]));
     assert!(
-        announced.elapsed() >= Duration::from_millis(400),
+        announced.elapsed() >= Duration::from_millis(900),
         "{:?}",
         announced.elapsed()
     );

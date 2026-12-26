@@ -89,7 +89,7 @@
       "max": 5000,
       "step": 100,
       "unit": "ms",
-      "default": 500,
+      "default": 1000,
       "description": {
         "pl": "Nowa scena musi tyle prowadzić, a Ty widzisz zapowiedź i możesz ją anulować.",
         "en": "The new scene must lead this long; you see it announced and can cancel it."

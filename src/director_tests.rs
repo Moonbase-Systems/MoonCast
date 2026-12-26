@@ -216,7 +216,7 @@ fn with_the_default_settings_a_conversation_still_gets_the_wide_shot() {
 #[test]
 fn a_handover_without_a_pause_goes_through_the_wide_shot() {
     let voices = |now: u64| if now < 5000 { (LOUD, QUIET) } else { (QUIET, LOUD) };
-    let mut rig = Rig::new("auto", WIDE, &[]);
+    let mut rig = Rig::new("auto", WIDE, &[("cutDelayMs", 500.into())]);
     assert_eq!(
         brief(&rig.run(0, 12_000, voices)),
         [
@@ -262,14 +262,15 @@ fn alternating_speakers_switch_at_most_once_per_min_shot() {
 fn a_cut_is_announced_and_then_made() {
     let mut rig = Rig::new("auto", WIDE, &[]);
     let cuts = rig.run(0, 2000, anna_speaks);
-    assert_eq!(rig.nexts(), [(0, Some(ANNA), Some(500))]);
-    assert_eq!(brief(&cuts), [(500, ANNA, "speaker")]);
+    assert_eq!(rig.nexts(), [(0, Some(ANNA), Some(1000))]);
+    assert_eq!(brief(&cuts), [(1000, ANNA, "speaker")]);
     assert_eq!(cuts[0].next.as_deref(), Some("n-1"));
 }
 
 #[test]
 fn during_the_shortest_shot_the_announcement_counts_down_the_rest() {
-    let mut rig = Rig::new("auto", WIDE, &[]);
+    // Shorter than the voice hold, so that the wide shot is announced in between.
+    let mut rig = Rig::new("auto", WIDE, &[("cutDelayMs", 500.into())]);
     rig.run(0, 1000, anna_speaks);
     // Marek takes over right after the cut at 500; Anna's hold ends at 2000.
     let cuts = rig.run(1050, 6000, |_| (QUIET, LOUD));
@@ -310,8 +311,8 @@ fn a_cancelled_scene_is_not_proposed_again_for_the_hold_time() {
     let cancel = Incoming::NextCancelled(NextCancelled { id: "n-1".to_owned() });
     rig.director.handle(cancel, 200);
     let cuts = rig.run(250, 8000, anna_speaks);
-    assert_eq!(brief(&cuts), [(5700, ANNA, "speaker")]);
-    assert_eq!(rig.nexts()[1], (5200, Some(ANNA), Some(500)));
+    assert_eq!(brief(&cuts), [(6200, ANNA, "speaker")]);
+    assert_eq!(rig.nexts()[1], (5200, Some(ANNA), Some(1000)));
 }
 
 #[test]
@@ -353,7 +354,7 @@ fn no_cut_and_no_announcement_without_can_cut() {
     rig.paused = true;
     rig.state(3200, "operator");
     assert!(rig.run(3250, 6000, anna_speaks).is_empty());
-    assert_eq!(rig.nexts(), [(3000, Some(ANNA), Some(500)), (3200, None, None)]);
+    assert_eq!(rig.nexts(), [(3000, Some(ANNA), Some(1000)), (3200, None, None)]);
 }
 
 #[test]
