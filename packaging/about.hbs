@@ -1,0 +1,25 @@
+MoonBase podcast director: third-party notices
+
+The program is MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE). A package also holds:
+
+- ONNX Runtime 1.31.0, Copyright (c) Microsoft Corporation, MIT. Its licence and its own
+  third-party notices are models/onnxruntime-LICENSE.txt and
+  models/onnxruntime-ThirdPartyNotices.txt.
+  https://github.com/microsoft/onnxruntime
+- UltraFace RFB-320 (Ultra-Light-Fast-Generic-Face-Detector-1MB), by Linzaer, MIT. Its licence is
+  models/ultraface-LICENSE.txt.
+  https://github.com/Linzaer/Ultra-Light-Fast-Generic-Face-Detector-1MB
+
+The Rust crates built into the program, by licence:
+
+{{#each licenses}}
+--------------------------------------------------------------------------------
+{{{name}}}
+
+Used by:
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

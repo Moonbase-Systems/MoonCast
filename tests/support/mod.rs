@@ -20,6 +20,24 @@ pub const QUIET: f64 = -60.0;
 const WIDTH: usize = 320;
 const HEIGHT: usize = 180;
 
+/// The program under test: the one of this build, or `MOONBASE_PLUGIN_PROGRAM` (to run these
+/// tests on another system than the one that built them).
+pub fn program() -> PathBuf {
+    std::env::var_os("MOONBASE_PLUGIN_PROGRAM").map_or_else(
+        || PathBuf::from(env!("CARGO_BIN_EXE_moonbase-director-podcast")),
+        PathBuf::from,
+    )
+}
+
+/// A folder of this test run, under `target/tmp` or beside `MOONBASE_PLUGIN_PROGRAM`.
+pub fn folder(name: &str) -> PathBuf {
+    let beside = std::env::var_os("MOONBASE_PLUGIN_PROGRAM").map(PathBuf::from);
+    beside
+        .and_then(|program| program.parent().map(std::path::Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_TARGET_TMPDIR")))
+        .join(name)
+}
+
 /// What the camera server shows.
 #[derive(Default)]
 pub struct Cameras {
@@ -111,8 +129,7 @@ pub struct Host {
 impl Host {
     /// The program of this build, with an empty plugin folder: no face model.
     pub fn start() -> Self {
-        let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plugin");
-        Self::start_from(&PathBuf::from(env!("CARGO_BIN_EXE_moonbase-director-podcast")), &folder)
+        Self::start_from(&program(), &folder("plugin"))
     }
 
     pub fn start_from(program: &std::path::Path, folder: &std::path::Path) -> Self {
