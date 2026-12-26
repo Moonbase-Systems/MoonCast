@@ -38,12 +38,11 @@ struct Picture {
     rgba: Vec<u8>,
 }
 
-/// Pictures come from Bridge on this computer and nowhere else.
-fn local(url: &str) -> bool {
-    url.starts_with("http://127.0.0.1:")
-}
-
 fn fetch(agent: &Agent, url: &str) -> Result<Option<Picture>, String> {
+    // Pictures come from Bridge on this computer and nowhere else.
+    if !url.starts_with("http://127.0.0.1:") {
+        return Err("its address is not on 127.0.0.1".to_owned());
+    }
     let mut response = agent
         .get(url)
         .query("width", WIDTH.to_string())
@@ -122,7 +121,7 @@ pub(crate) fn run(plan: &Arc<Mutex<FramePlan>>, events: &Sender<Event>, faces: &
         let Ok(plan) = plan.lock().map(|plan| plan.clone()) else {
             return;
         };
-        for camera in plan.cameras.iter().filter(|camera| local(&camera.url)) {
+        for camera in &plan.cameras {
             match fetch(&agent, &camera.url) {
                 Ok(Some(picture)) => {
                     complained.remove(&camera.id);
