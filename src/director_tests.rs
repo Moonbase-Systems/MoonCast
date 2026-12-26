@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::protocol::{Hello, NextCancelled};
-use crate::testing::{grey, levels, set, stage_two_people};
+use crate::testing::{grey, immediate, levels, set, stage_two_people};
 
 const LOUD: f64 = -20.0;
 const QUIET: f64 = -60.0;
@@ -32,7 +32,13 @@ struct Rig {
 }
 
 impl Rig {
+    /// A speaker tool that counts a single reading at once, unless `values` say otherwise.
     fn new(mode: &'static str, program: &str, values: &[(&str, Value)]) -> Self {
+        Self::with_defaults(mode, program, &immediate(values))
+    }
+
+    /// The default settings, with some keys changed.
+    fn with_defaults(mode: &'static str, program: &str, values: &[(&str, Value)]) -> Self {
         let mut director = Director::new();
         director.handle(Incoming::Hello(Hello { api: 1 }), 0);
         let mut out = Vec::new();
@@ -180,8 +186,33 @@ fn two_microphones_drive_the_program() {
     assert_eq!(cuts[1].reason.person_id.as_deref(), Some("marek"));
 }
 
-/// Marek starts the moment Anna stops: for `holdMs` both count as speaking, so the wide shot leads
+/// With `overlapMs` 0 (as before 0.2.0): Marek starts the moment Anna stops and for `holdMs` both count as speaking, so the wide shot leads
 /// first and then lasts the shortest shot. An announcement longer than the hold skips it.
+#[test]
+fn with_the_default_settings_a_handover_goes_straight_to_the_new_speaker() {
+    let voices = |now: u64| if now < 5000 { (LOUD, QUIET) } else { (QUIET, LOUD) };
+    let mut rig = Rig::with_defaults("auto", WIDE, &[]);
+    let cuts = rig.run(0, 12_000, voices);
+    assert_eq!(
+        brief(&cuts).iter().map(|cut| cut.1).collect::<Vec<_>>(),
+        [ANNA, MAREK],
+        "{cuts:?}"
+    );
+    assert!((5500..=6500).contains(&cuts[1].at), "{cuts:?}");
+}
+
+#[test]
+fn with_the_default_settings_a_conversation_still_gets_the_wide_shot() {
+    let mut rig = Rig::with_defaults("auto", ANNA, &[]);
+    let cuts = rig.run(0, 12_000, |now| if now < 4000 { (LOUD, QUIET) } else { (LOUD, LOUD) });
+    assert_eq!(
+        brief(&cuts).iter().map(|cut| cut.1).collect::<Vec<_>>(),
+        [WIDE],
+        "{cuts:?}"
+    );
+    assert!((5500..=6500).contains(&cuts[0].at), "{cuts:?}");
+}
+
 #[test]
 fn a_handover_without_a_pause_goes_through_the_wide_shot() {
     let voices = |now: u64| if now < 5000 { (LOUD, QUIET) } else { (QUIET, LOUD) };

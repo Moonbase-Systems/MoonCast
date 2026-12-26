@@ -26,6 +26,18 @@ pub(crate) fn set(values: &[(&str, Value)]) -> Config {
     Config::read(|key| values.iter().find(|(k, _)| *k == key).map(|(_, value)| value.clone()))
 }
 
+/// The speaker tool without attack and overlap, with the old bleed margin: a single reading counts
+/// at once. For scenarios about something else than how speech is detected.
+pub(crate) fn immediate<'a>(values: &[(&'a str, Value)]) -> Vec<(&'a str, Value)> {
+    let fixed = [
+        ("speaker.attackMs", Value::from(0)),
+        ("speaker.overlapMs", Value::from(0)),
+        ("speaker.crosstalkDb", Value::from(12)),
+    ];
+    // `set` takes the first of equal keys, so the given values win.
+    values.iter().cloned().chain(fixed).collect()
+}
+
 /// A 64x36 grey picture.
 pub(crate) fn grey(f: impl Fn(u32, u32) -> u8) -> Grey {
     let (width, height) = (64, 36);

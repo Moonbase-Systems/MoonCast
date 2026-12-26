@@ -183,6 +183,57 @@
             "pl": "Tyle po ostatnim słowie osoba nadal liczy się jako mówiąca.",
             "en": "A person still counts as speaking this long after the last word."
           }
+        },
+        {
+          "id": "crosstalkDb",
+          "type": "slider",
+          "name": {
+            "pl": "Przesłuch",
+            "en": "Bleed margin"
+          },
+          "min": 3,
+          "max": 30,
+          "step": 1,
+          "unit": "dB",
+          "default": 10,
+          "description": {
+            "pl": "Mikrofon cichszy od najgłośniejszego o więcej niż tyle słyszy tylko cudzy głos.",
+            "en": "A microphone this much quieter than the loudest one only hears somebody else."
+          }
+        },
+        {
+          "id": "attackMs",
+          "type": "slider",
+          "name": {
+            "pl": "Czas do uznania mowy",
+            "en": "Time to count as speech"
+          },
+          "min": 0,
+          "max": 1000,
+          "step": 50,
+          "unit": "ms",
+          "default": 300,
+          "description": {
+            "pl": "Tyle głosu trzeba, zanim osoba liczy się jako mówiąca. Odsiewa stuknięcia i pojedyncze sylaby.",
+            "en": "This much voice is needed before a person counts as speaking. Ignores knocks and stray syllables."
+          }
+        },
+        {
+          "id": "overlapMs",
+          "type": "slider",
+          "name": {
+            "pl": "Rozmowa naraz",
+            "en": "Talking together"
+          },
+          "min": 0,
+          "max": 5000,
+          "step": 100,
+          "unit": "ms",
+          "default": 1500,
+          "description": {
+            "pl": "Tyle druga osoba musi mówić jednocześnie z pierwszą, żeby uznać to za rozmowę i dać ujęcie ogólne. 0 = od razu.",
+            "en": "A second person must talk over the first this long to make it a conversation and a wide shot. 0 = at once."
+          }
         }
       ]
     },

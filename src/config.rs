@@ -34,6 +34,9 @@ pub struct Config {
     pub speaker: Tool,
     pub speech_threshold_db: f64,
     pub speaker_hold_ms: u64,
+    pub crosstalk_db: f64,
+    pub speaker_attack_ms: u64,
+    pub overlap_ms: u64,
     pub shot: Tool,
     pub priority: Tool,
     pub occlusion: Tool,
@@ -81,6 +84,9 @@ impl Config {
         let operator_hold_ms = millis(number("operatorHoldMs", 8000.0, 1000.0, 60_000.0));
         let speech_threshold_db = number("speaker.thresholdDb", -40.0, -60.0, 0.0);
         let speaker_hold_ms = millis(number("speaker.holdMs", 1000.0, 0.0, 5000.0));
+        let crosstalk_db = number("speaker.crosstalkDb", 10.0, 3.0, 30.0);
+        let speaker_attack_ms = millis(number("speaker.attackMs", 300.0, 0.0, 1000.0));
+        let overlap_ms = millis(number("speaker.overlapMs", 1500.0, 0.0, 5000.0));
         let dark_level = number("occlusion.darkLevel", 20.0, 0.0, 60.0);
         let occlusion_delay_ms = millis(number("occlusion.delayMs", 1000.0, 500.0, 5000.0));
         let face_delay_ms = millis(number("face.delayMs", 2000.0, 500.0, 10_000.0));
@@ -107,6 +113,9 @@ impl Config {
             speaker: tool("speaker", weights[0]),
             speech_threshold_db,
             speaker_hold_ms,
+            crosstalk_db,
+            speaker_attack_ms,
+            overlap_ms,
             shot: tool("shot", weights[1]),
             priority: tool("priority", weights[2]),
             occlusion: tool("occlusion", weights[3]),

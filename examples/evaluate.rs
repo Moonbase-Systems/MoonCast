@@ -425,6 +425,21 @@ fn report(pack: &Pack, options: &Options, run: &Run) -> Value {
     let percent = |part: u32| 100.0 * f64::from(part) / f64::from(clear.max(1));
 
     let turns = turns(&truth);
+    // The same, only while the person who dominates also has the turn: without the short
+    // interjections of others, which a director rightly does not follow.
+    let (mut in_turn, mut turn_close, mut turn_shown) = (0_u32, 0_u32, 0_u32);
+    for (step, (&scene, person)) in run.program.iter().zip(&truth).enumerate() {
+        let Some(person) = *person else { continue };
+        let turn = turns.iter().rev().find(|turn| turn.0 <= step as u64 * TICK_MS);
+        if turn.is_none_or(|turn| turn.1 != person) {
+            continue;
+        }
+        in_turn += 1;
+        turn_close += u32::from(close_of(scene, person));
+        turn_shown += u32::from(pack.cameras[scene].people.contains(&person));
+    }
+    let of_turn = |part: u32| 100.0 * f64::from(part) / f64::from(in_turn.max(1));
+
     let mut delays = Vec::new();
     let mut missed = 0;
     for (i, &(start, person)) in turns.iter().enumerate() {
@@ -463,6 +478,9 @@ fn report(pack: &Pack, options: &Options, run: &Run) -> Value {
         "clearClosePercent": percent(close),
         "clearWidePercent": percent(other),
         "turns": turns.len(),
+        "turnSeconds": f64::from(in_turn) * TICK_MS as f64 / 1000.0,
+        "turnShownPercent": of_turn(turn_shown),
+        "turnClosePercent": of_turn(turn_close),
         "turnsWithoutCloseUp": missed,
         "meanDelaySeconds": mean_delay,
         "announced": run.announced,
@@ -522,6 +540,12 @@ fn print(report: &Value) {
         number("clearShownPercent"),
         number("clearClosePercent"),
         number("clearWidePercent")
+    );
+    println!(
+        "of that, while the person also has the turn ({:.0} s): on Program {:.0} %, close-up {:.0} %",
+        number("turnSeconds"),
+        number("turnShownPercent"),
+        number("turnClosePercent")
     );
     println!(
         "turns {}: close-up after {:.1} s on average, never shown in {}",
