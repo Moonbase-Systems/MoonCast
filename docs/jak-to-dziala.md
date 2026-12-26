@@ -381,6 +381,8 @@ Sprawdzone 26.12.2026:
 - Jedno wykrywanie twarzy (mediana, jeden wątek): 8 ms na Linuksie, 8 do 18 ms na Windows w dwóch próbach. Ładowanie modelu: 50 do 150 ms.
 - Manifest z obu paczek przeszedł sprawdzenie kodem Bridge z gałęzi wtyczek (stan z tego dnia).
 
+Wersja 0.2.0, sprawdzona 27.12.2026: testy jednostkowe i manifestu na Linuksie (WSL); testy z udawanym Bridge na programach z obu paczek (program Windows uruchomiony z WSL na tym samym komputerze, bez modelu twarzy). Testów z modelem twarzy nie powtórzono.
+
 ## Znane ograniczenia i czego nie sprawdzono
 
 Nie sprawdzono:
