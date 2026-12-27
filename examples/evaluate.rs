@@ -3,13 +3,17 @@
 //!
 //! ```text
 //! cargo run --release --example evaluate -- <pack dir> [--set key=value ...] [--json]
-//!     [--trace from-to] [--phase-ms n] [--phases n]
+//!     [--trace from-to] [--phase-ms n] [--phases n] [--pictures]
+//!     [--events]
 //! ```
 //!
 //! What it does like Bridge: the levels of `audio.levels` (15 readings a second, RMS of the last
 //! 2048 samples at 48 kHz, after a centred pan, floor -60 dB), the stage of the Studio project of a
-//! pack (one scene per camera), and `auto` with every cut accepted. What it leaves out: pictures (so
-//! covered lens and face do nothing), the operator, and timing jitter. Real readings do not come
+//! pack (one scene per camera), and `auto` with every cut accepted. With `--pictures` also the camera
+//! pictures: `ffmpeg` decodes the first 6 cameras (Bridge serves no more) to 320 pixels, 4 a second,
+//! for the occlusion tool, and the face model reads every second one (it needs `MOONBASE_FACE_DIR`,
+//! see `just test-model`). Without it covered lens and face do nothing. Left out in any case: the
+//! operator and timing jitter. Real readings do not come
 //! exactly 1/15 s apart and a director that flickers is sensitive to that, so `--phases n` runs the
 //! pack `n` times with the readings shifted by parts of one period and averages the numbers.
 
@@ -23,13 +27,18 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::Write as _;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 
 use moonbase_director_podcast::config::Config;
 use moonbase_director_podcast::director::Director;
-use moonbase_director_podcast::protocol::{self, Channel, CutResult, Incoming, Levels, Outgoing, State};
+use moonbase_director_podcast::face_model::Detector;
+use moonbase_director_podcast::protocol::{self, Channel, CutResult, Incoming, Levels, Outgoing, Signal, State};
 use moonbase_director_podcast::signal::SPEAKING;
 use moonbase_director_podcast::stage::Stage;
+use moonbase_director_podcast::tools::face::Reading;
+use moonbase_director_podcast::tools::occlusion::{PICTURE_WIDTH, luma_grid};
 use moonbase_director_podcast::tools::speaker::Speaker;
 use serde_json::{Value, json};
 
@@ -40,6 +49,13 @@ const FLOOR_DB: f64 = -60.0;
 /// The mixer pans a mono microphone to both sides at `cos(45°)`, so its meter reads 3 dB less than
 /// the file.
 const PAN_DB: f64 = -3.010_299_956_639_812;
+/// Pictures as the plugin fetches them: this wide, one each this often, at most this many cameras,
+/// and every second one for the face model.
+const PICTURE_PIXELS: u32 = 320;
+const PICTURE_MS: u64 = 250;
+const PICTURE_CAMERAS: usize = 6;
+/// An announcement gone within this time only flickers.
+const FLICKER_MS: u64 = 700;
 /// Time between two looks of the plugin at its scores.
 const TICK_MS: u64 = 50;
 
@@ -59,6 +75,8 @@ struct Options {
     trace: Option<(u64, u64)>,
     phase_ms: u64,
     phases: u64,
+    pictures: bool,
+    events: bool,
 }
 
 struct Camera {
@@ -66,6 +84,9 @@ struct Camera {
     shot: String,
     people: Vec<u64>,
     name: String,
+    file: PathBuf,
+    width: u32,
+    height: u32,
 }
 
 struct Pack {
@@ -80,10 +101,13 @@ fn options() -> Result<Options> {
     let mut pack = None;
     let mut values = BTreeMap::new();
     let (mut json, mut trace, mut phase_ms, mut phases) = (false, None, 0, 1);
+    let (mut pictures, mut events) = (false, false);
     let known = manifest_keys()?;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--json" => json = true,
+            "--pictures" => pictures = true,
+            "--events" => events = true,
             "--set" => {
                 let pair = args.next().ok_or("--set needs key=value")?;
                 let (key, value) = pair.split_once('=').ok_or("--set needs key=value")?;
@@ -111,6 +135,8 @@ fn options() -> Result<Options> {
         trace,
         phase_ms,
         phases,
+        pictures,
+        events,
     })
 }
 
@@ -194,7 +220,16 @@ fn read_pack(dir: &Path) -> Result<Pack> {
             ("medium", _) => format!("Plan średni {number}"),
             _ => format!("Ogólna {number}"),
         };
-        cameras.push(Camera { id, shot, people, name });
+        let size = |key: &str| camera[key].as_u64().and_then(|value| u32::try_from(value).ok());
+        cameras.push(Camera {
+            id,
+            shot,
+            people,
+            name,
+            file: dir.join(camera["file"].as_str().ok_or("camera without file")?),
+            width: size("width").ok_or("camera without width")?,
+            height: size("height").ok_or("camera without height")?,
+        });
     }
     let mut microphones = Vec::new();
     for microphone in list("microphones")? {
@@ -270,6 +305,53 @@ fn turns(truth: &[Option<u64>]) -> Vec<(u64, u64)> {
     turns
 }
 
+/// The pictures of one camera, decoded by `ffmpeg` as they are read.
+struct Feed {
+    id: String,
+    wants_face: bool,
+    ffmpeg: Child,
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+impl Feed {
+    fn open(camera: &Camera) -> Result<Self> {
+        let width = PICTURE_PIXELS;
+        let height = camera.height * width / camera.width;
+        let filter = format!("fps={}:round=down,scale={width}:{height}", 1000 / PICTURE_MS);
+        let ffmpeg = Command::new("ffmpeg")
+            .args(["-v", "error", "-nostdin", "-i"])
+            .arg(&camera.file)
+            .args(["-vf", &filter, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"])
+            .stdout(Stdio::piped())
+            .spawn()?;
+        Ok(Self {
+            id: camera.id.clone(),
+            wants_face: camera.shot != "wide" && !camera.people.is_empty(),
+            ffmpeg,
+            width,
+            height,
+            rgba: vec![0; (width * height * 4) as usize],
+        })
+    }
+
+    /// `false` at the end of the file.
+    fn next(&mut self) -> bool {
+        self.ffmpeg
+            .stdout
+            .as_mut()
+            .is_some_and(|out| out.read_exact(&mut self.rgba).is_ok())
+    }
+}
+
+impl Drop for Feed {
+    fn drop(&mut self) {
+        let _ = self.ffmpeg.kill();
+        let _ = self.ffmpeg.wait();
+    }
+}
+
 fn stage_line(pack: &Pack) -> Value {
     let person = |id: u64| format!("p{id}");
     let mut people: Vec<u64> = pack.cameras.iter().flat_map(|c| c.people.iter().copied()).collect();
@@ -281,7 +363,9 @@ fn stage_line(pack: &Pack) -> Value {
         "project": { "id": "evaluate" },
         "people": people.iter().map(|&id| json!({ "id": person(id) })).collect::<Vec<_>>(),
         "cameras": pack.cameras.iter().map(|c| json!({
-            "id": c.id, "shot": c.shot, "priority": 3, "frameUrl": null,
+            "id": c.id, "shot": c.shot, "priority": 3,
+            // Never fetched: it only makes the camera one with pictures.
+            "frameUrl": "http://127.0.0.1:9/",
             "personIds": c.people.iter().map(|&id| person(id)).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "microphones": pack.microphones.iter().enumerate().map(|(i, m)| json!({
@@ -308,12 +392,131 @@ struct Run {
     /// Scene on Program at each tick.
     program: Vec<usize>,
     cuts: Vec<(u64, usize)>,
-    announced: u32,
-    withdrawn: u32,
+    announcements: Vec<Announcement>,
+    /// Cameras covered or without a face, as the signals said: `(since, what, camera)`.
+    signals: Vec<(u64, String)>,
     trace: String,
 }
 
-fn run(pack: &Pack, options: &Options, phase_ms: u64) -> Result<Run> {
+/// One `next` and what became of it.
+struct Announcement {
+    at_ms: u64,
+    scene: usize,
+    code: String,
+    end: Option<(u64, &'static str)>,
+}
+
+fn close_announcement(announcements: &mut [Announcement], now: u64, how: &'static str) {
+    if let Some(open) = announcements.last_mut().filter(|a| a.end.is_none()) {
+        open.end = Some((now, how));
+    }
+}
+
+/// The next picture of each camera, for the tools.
+fn look(
+    feeds: &mut [Feed],
+    director: &mut Director,
+    detector: &mut Option<Detector>,
+    config: &Config,
+    now: u64,
+) -> Result<()> {
+    for feed in feeds {
+        if !feed.next() {
+            continue;
+        }
+        if let Some(grey) = luma_grid(feed.width, feed.height, &feed.rgba, PICTURE_WIDTH) {
+            director.on_picture(&feed.id, &grey, now);
+        }
+        if let Some(model) = detector.as_mut()
+            && feed.wants_face
+            && now.is_multiple_of(2 * PICTURE_MS)
+        {
+            #[expect(clippy::cast_possible_truncation, reason = "0.5..0.95")]
+            let threshold = config.face_min_score as f32;
+            let found = model.detect(feed.width, feed.height, &feed.rgba, threshold)?;
+            let reading = Reading {
+                camera_id: feed.id.clone(),
+                faces: u32::try_from(found.len())?,
+                best_score: found.first().map_or(0.0, |face| face.score),
+            };
+            director.on_face(&reading, now);
+        }
+    }
+    Ok(())
+}
+
+/// Writes down when a camera becomes covered or faceless, and when it stops being it.
+fn note(out: &mut Run, bad: &mut BTreeMap<String, bool>, signals: &[Signal], now: u64, program: &str) {
+    for signal in signals {
+        let is_bad = match signal.kind {
+            "occluded" => signal.value >= 0.5,
+            "face_visible" => signal.value < 0.5,
+            _ => continue,
+        };
+        let key = format!("{} {}", signal.kind, signal.subject.id);
+        if bad.insert(key.clone(), is_bad).unwrap_or(false) != is_bad {
+            let change = if is_bad { "raised" } else { "cleared" };
+            out.signals.push((now, format!("{key} {change}, on Program {program}")));
+        }
+    }
+}
+
+/// What one message of the plugin does, with every cut accepted.
+fn take(
+    director: &mut Director,
+    out: &mut Run,
+    pack: &Pack,
+    program: &mut usize,
+    bad: &mut BTreeMap<String, bool>,
+    message: Outgoing,
+    now: u64,
+) -> Result<()> {
+    let index = |id: &str| pack.cameras.iter().position(|c| c.id == id).ok_or("unknown scene");
+    match message {
+        Outgoing::Next {
+            scene_id: Some(scene_id),
+            reason,
+            ..
+        } => {
+            close_announcement(&mut out.announcements, now, "replaced");
+            out.announcements.push(Announcement {
+                at_ms: now,
+                scene: index(&scene_id)?,
+                code: reason.map(|r| r.code).unwrap_or_default(),
+                end: None,
+            });
+        }
+        Outgoing::Next { .. } => close_announcement(&mut out.announcements, now, "withdrawn"),
+        Outgoing::Cut {
+            scene_id, next, reason, ..
+        } => {
+            let how = if next.is_some() { "cut" } else { "replaced" };
+            close_announcement(&mut out.announcements, now, how);
+            if let Some(camera) = &reason.camera_id
+                && reason.code != "speaker"
+            {
+                out.signals
+                    .push((now, format!("cut for {} of {camera} to {scene_id}", reason.code)));
+            }
+            *program = index(&scene_id)?;
+            out.cuts.push((now, *program));
+            director.handle(
+                Incoming::CutResult(CutResult {
+                    scene_id: scene_id.clone(),
+                    ok: true,
+                    code: None,
+                }),
+                now,
+            );
+            director.handle(state(&scene_id, "director"), now);
+        }
+        Outgoing::Status { signals, .. } => note(out, bad, &signals, now, &pack.cameras[*program].id),
+        Outgoing::Ready { .. } => {}
+    }
+    Ok(())
+}
+
+fn run(pack: &Pack, options: &Options, phase_ms: u64, detector: &mut Option<Detector>) -> Result<Run> {
     let mut director = Director::new();
     director.handle(protocol::parse(r#"{"type":"hello","api":1}"#)?.ok_or("hello")?, 0);
     let stage = protocol::parse(&stage_line(pack).to_string())?.ok_or("stage")?;
@@ -327,17 +530,23 @@ fn run(pack: &Pack, options: &Options, phase_ms: u64) -> Result<Run> {
     let config = Config::from_values(&options.values);
     let mut trace_speaker = Speaker::default();
 
-    let index = |id: &str| pack.cameras.iter().position(|c| c.id == id).ok_or("unknown scene");
     let mut program = 0;
     director.handle(state(&pack.cameras[program].id, "start"), 0);
 
     let mut out = Run {
         program: Vec::new(),
         cuts: Vec::new(),
-        announced: 0,
-        withdrawn: 0,
+        announcements: Vec::new(),
+        signals: Vec::new(),
         trace: String::new(),
     };
+    let mut feeds = Vec::new();
+    if options.pictures {
+        for camera in pack.cameras.iter().take(PICTURE_CAMERAS) {
+            feeds.push(Feed::open(camera)?);
+        }
+    }
+    let mut bad: BTreeMap<String, bool> = BTreeMap::new();
     let mut reading = 0_u64;
     for now in (0..pack.duration_ms).step_by(TICK_MS as usize) {
         let mut messages = Vec::new();
@@ -380,26 +589,12 @@ fn run(pack: &Pack, options: &Options, phase_ms: u64) -> Result<Run> {
             messages.extend(director.handle(Incoming::Levels(levels), now));
             reading += 1;
         }
+        if now.is_multiple_of(PICTURE_MS) {
+            look(&mut feeds, &mut director, detector, &config, now)?;
+        }
         messages.extend(director.tick(now));
         for message in messages {
-            match message {
-                Outgoing::Next { id: Some(_), .. } => out.announced += 1,
-                Outgoing::Next { id: None, .. } => out.withdrawn += 1,
-                Outgoing::Cut { scene_id, .. } => {
-                    program = index(&scene_id)?;
-                    out.cuts.push((now, program));
-                    director.handle(
-                        Incoming::CutResult(CutResult {
-                            scene_id: scene_id.clone(),
-                            ok: true,
-                            code: None,
-                        }),
-                        now,
-                    );
-                    director.handle(state(&scene_id, "director"), now);
-                }
-                Outgoing::Ready { .. } | Outgoing::Status { .. } => {}
-            }
+            take(&mut director, &mut out, pack, &mut program, &mut bad, message, now)?;
         }
         out.program.push(program);
     }
@@ -485,10 +680,38 @@ fn report(pack: &Pack, options: &Options, run: &Run) -> Value {
         "turnClosePercent": of_turn(turn_close),
         "turnsWithoutCloseUp": missed,
         "meanDelaySeconds": mean_delay,
-        "announced": run.announced,
-        "withdrawn": run.withdrawn,
+        "announced": run.announcements.len(),
+        "announcedCut": ended(run, "cut").count(),
+        "withdrawn": ended(run, "withdrawn").count(),
+        "replaced": ended(run, "replaced").count(),
+        "flickered": ended(run, "withdrawn").chain(ended(run, "replaced")).filter(|&ms| ms < FLICKER_MS).count(),
+        "events": events(pack, run),
         "sceneSeconds": scenes,
     })
+}
+
+/// How long each announcement that ended this way stood.
+fn ended<'a>(run: &'a Run, how: &'a str) -> impl Iterator<Item = u64> + 'a {
+    run.announcements
+        .iter()
+        .filter_map(move |a| a.end.filter(|&(_, of)| of == how).map(|(at, _)| at - a.at_ms))
+}
+
+/// What the tools saw and what became of each announcement, in order of time.
+fn events(pack: &Pack, run: &Run) -> Vec<String> {
+    let seconds = |ms: u64| ms as f64 / 1000.0;
+    let mut events: Vec<(u64, String)> = run.signals.clone();
+    events.extend(run.announcements.iter().map(|a| {
+        let end = a.end.map_or_else(String::new, |(at, how)| {
+            format!("{how} after {:.2} s", seconds(at - a.at_ms))
+        });
+        (a.at_ms, format!("next {} ({}) {end}", pack.cameras[a.scene].id, a.code))
+    }));
+    events.sort_by_key(|event| event.0);
+    events
+        .into_iter()
+        .map(|(at, what)| format!("{:7.2}  {what}", seconds(at)))
+        .collect()
 }
 
 /// The mean of each number of the reports; anything else is taken from the first.
@@ -522,12 +745,10 @@ fn print(report: &Value) {
     println!(
         "ground truth: one microphone clearly dominates when, over {TRUTH_WINDOW_MS} ms around the instant,\n  its level is at least {TRUTH_DB} dB and {TRUTH_LEAD_DB} dB above every other person's. A turn starts when a\n  person dominates for {TURN_MS} ms with nobody else dominating in between."
     );
+    println!("cuts {} (one every {:.1} s)", report["cuts"], number("secondsPerCut"));
     println!(
-        "cuts {} (one every {:.1} s), announced {}, withdrawn {}",
-        report["cuts"],
-        number("secondsPerCut"),
-        report["announced"],
-        report["withdrawn"]
+        "announcements {}: cut {}, withdrawn {}, replaced by another {}; gone within {FLICKER_MS} ms {}",
+        report["announced"], report["announcedCut"], report["withdrawn"], report["replaced"], report["flickered"]
     );
     let shot = |key: &str| report["shotSeconds"][key].as_f64().unwrap_or_default();
     println!(
@@ -569,11 +790,20 @@ fn main() -> Result<()> {
     let pack = read_pack(&options.pack)?;
     let mut reports = Vec::new();
     let mut trace = String::new();
+    let mut detector = None;
+    if options.pictures {
+        match std::env::var_os("MOONBASE_FACE_DIR") {
+            Some(models) => detector = Some(Detector::load(Path::new(&models))?),
+            None => eprintln!("MOONBASE_FACE_DIR is not set: no face detection"),
+        }
+    }
+    let mut events = Vec::new();
     for i in 0..options.phases {
         let shift = i * 1000 / READINGS_PER_SECOND / options.phases;
-        let run = run(&pack, &options, options.phase_ms + shift)?;
+        let run = run(&pack, &options, options.phase_ms + shift, &mut detector)?;
         reports.push(report(&pack, &options, &run));
         if i == 0 {
+            events = reports[0]["events"].as_array().cloned().unwrap_or_default();
             trace = run.trace;
         }
     }
@@ -587,6 +817,12 @@ fn main() -> Result<()> {
         println!("{report}");
     } else {
         print(&report);
+        if options.events {
+            println!("events of the first run:");
+            for event in &events {
+                println!("  {}", event.as_str().unwrap_or_default());
+            }
+        }
     }
     Ok(())
 }
