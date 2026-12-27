@@ -166,7 +166,7 @@ Krótki dźwięk albo wtrącka potrafi na chwilę dać prowadzenie innej scenie.
 | **500 (domyślnie)** | 500 ms | 29 / 10 | 150 / 46 |
 | 700 | 300 ms | 25 / 7 | 128 / 24 |
 
-Domyślnie 500 ms: mniej fałszywych zapowiedzi ponad dwa razy, a pół sekundy na anulowanie jeszcze zostaje. 300 ms to za mało na kliknięcie. Jeśli ważniejsze jest anulowanie, ustaw 0 albo wydłuż `Zapowiedź przed zmianą` (ale dłuższa zapowiedź pogarsza wyniki: przy 1500 ms zbliżenie mówcy spada z 81 do 79% i z 75 do 73%).
+Domyślnie 500 ms: mniej fałszywych zapowiedzi ponad dwa razy, a pół sekundy na anulowanie jeszcze zostaje. Uwaga: fałszywa zapowiedź, która mimo to się pojawi, znika teraz najpóźniej po 500 ms, więc nadal wygląda jak mignięcie; jest ich po prostu mniej. 300 ms to za mało na kliknięcie. Jeśli ważniejsze jest anulowanie, ustaw 0 albo wydłuż `Zapowiedź przed zmianą` (ale dłuższa zapowiedź pogarsza wyniki: przy 1500 ms zbliżenie mówcy spada z 81 do 79% i z 75 do 73%).
 
 ### Równe oceny
 
@@ -340,6 +340,8 @@ Paczka `symulacje/ami-IS1009a-3min-zaklocenia` to trzyminutówka z zepsutymi zbl
 | tułów zamiast osoby 4 (133-149) | 4,5 s | 5,3 s | ogólne 3, „brak twarzy” | znika po 0,8 s; osoba 4 już nie mówiła, więc bez powrotu |
 | ściana zamiast osoby 1 (154-174) | 2,5 s | 3,5 s | ogólne 3, „brak twarzy” | znika po 1,5 s; powrót na osobę 1 |
 
+Na czystej paczce pod prawdziwym Bridge: 17 cięć i 32 zapowiedzi, z czego 15 bez cięcia. Na paczce z zakłóceniami wersja 0.2.0 miała 24 zapowiedzi bez cięcia (z 47), a 0.2.1 ma 11 (z 33).
+
 Na czystej paczce nie było ani jednego „brak twarzy” ani „zasłonięty obiektyw”. Na czystych 14 minutach (narzędzie z `--pictures`) takie sygnały pojawiały się, gdy na obrazie naprawdę nie było twarzy (osoba wyszła z kadru albo mocno się pochyliła) i raz, gdy kamera oddawała jednolity niebieski obraz.
 
 Stop-klatka z twarzą celowo nic nie robi: to ani zasłonięcie, ani brak twarzy, a API 1 nie ma na nią sygnału.
@@ -431,7 +433,7 @@ Wersja 0.2.1, sprawdzona 27.12.2026: testy jednostkowe, manifestu i z udawanym B
 Nie sprawdzono:
 
 - wersji 0.2.1 pod prawdziwym Bridge na Windows i z kartą graficzną (próby były w WSL, obraz rysował procesor),
-- testów z modelem twarzy w wersji 0.2.1 na Windows,
+- czy model znajduje prawdziwą twarz w wersji 0.2.1 na Windows (w testach z udawanym Bridge model z paczki Windows się załadował i zgłosił brak twarzy na obrazie testowym),
 - kamery zasłoniętej prawdziwą dłonią (zakłócenia zrobiono w nagraniu),
 - prawdziwych kamer, mikrofonów podcastowych ani prawdziwego pokoju: progi dobrano na jednym nagraniu spotkania ze słuchawkami,
 - zużycia procesora i pamięci całej wtyczki,
