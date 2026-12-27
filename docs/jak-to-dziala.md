@@ -1,6 +1,6 @@
 # Realizator podcastowy: jak to działa
 
-Wtyczka `moonbase.podcast`, wersja 0.2.0, API wtyczek 1.
+Wtyczka `moonbase.podcast`, wersja 0.2.1, API wtyczek 1.
 
 ## Co robi
 
@@ -8,7 +8,7 @@ Wtyczka `moonbase.podcast`, wersja 0.2.0, API wtyczek 1.
 - Pokazuje osobę, która mówi. W ciszy i przy rozmowie pokazuje ujęcie ogólne.
 - Schodzi z kamery z zasłoniętym obiektywem.
 - Schodzi ze zbliżenia, na którym nie widać twarzy.
-- Zapowiada zmianę, zanim ją zrobi. Zapowiedź możesz anulować.
+- Zapowiada zmianę, zanim ją zrobi. Zapowiedź możesz anulować. Zapowiada dopiero scenę, która prowadzi od chwili (domyślnie 500 ms).
 
 Bridge niczego nie mierzy i nie pilnuje czasów. Robi to wtyczka. Bridge wykonuje cięcie, jeśli wolno ciąć.
 
@@ -145,12 +145,28 @@ Jeśli brakuje biblioteki albo modelu, albo nie da się ich załadować, narzęd
 Oceny liczone są 20 razy na sekundę, w każdym trybie. Cięcie i zapowiedź tylko wtedy, gdy Bridge mówi, że wolno ciąć (`canCut`).
 
 1. Wtyczka szuka najlepszej sceny. Musi być lepsza od obecnej o co najmniej przewagę do zmiany (0,15).
-2. Cięcie nie może być wcześniej niż: teraz + zapowiedź (1000 ms), ostatnia zmiana Programu + najkrótsze ujęcie (3000 ms), koniec blokady po Twoim wyborze.
-3. Wysyła `next` z czasem `inMs` do cięcia.
-4. Cały czas sprawdza, czy scena dalej prowadzi. Jeśli nie, wycofuje zapowiedź.
+2. Cięcie nie może być wcześniej niż: chwila, od której ta scena prowadzi + `Zapowiedź przed zmianą` (1000 ms), ostatnia zmiana Programu + najkrótsze ujęcie (3000 ms), koniec blokady po Twoim wyborze.
+3. Gdy scena prowadzi już przez `Pewność przed zapowiedzią` (500 ms), wysyła `next` z czasem `inMs` do cięcia. Nie wcześniej niż na 500 ms (zapowiedź minus pewność) przed cięciem.
+4. Cały czas sprawdza, czy scena dalej prowadzi. Jeśli nie, wycofuje zapowiedź i liczy od nowa.
 5. Gdy czas minie, wysyła `cut`.
 
-Przy zapowiedzi ustawionej na 0 i minionym najkrótszym ujęciu cięcie następuje od razu, bez `next`.
+Przy domyślnych ustawieniach widzisz więc odliczanie od 500 ms, a zmiana następuje po 1000 ms prowadzenia, jak w 0.2.0. Także po Twoim wyborze sceny odliczanie pojawia się tuż przed cięciem, a nie przez całe 8 s.
+
+`Pewność przed zapowiedzią` = 0 działa jak w 0.2.0: zapowiedź od razu. Wartość równa zapowiedzi albo większa: cięcie bez zapowiedzi (większa liczy się jak równa). Przy zapowiedzi ustawionej na 0 i minionym najkrótszym ujęciu cięcie następuje od razu, bez `next`.
+
+### Pewność przed zapowiedzią: co wybrać
+
+Krótki dźwięk albo wtrącka potrafi na chwilę dać prowadzenie innej scenie. Gdy wtyczka zapowiada ją od razu, pole „Następna” miga. Czekanie nie zmienia cięć (te same czasy i te same sceny), skraca tylko czas na anulowanie.
+
+Średnie z 5 przebiegów, zapowiedź 1000 ms:
+
+| Pewność | Czas na anulowanie | 3 min: zapowiedzi / bez cięcia (z 19 cięciami) | 14 min: zapowiedzi / bez cięcia (ze 104 cięciami) |
+| --- | --- | --- | --- |
+| 0 (jak 0.2.0) | 1000 ms | 43 / 23 | 227 / 123 |
+| **500 (domyślnie)** | 500 ms | 29 / 10 | 150 / 46 |
+| 700 | 300 ms | 25 / 7 | 128 / 24 |
+
+Domyślnie 500 ms: mniej fałszywych zapowiedzi ponad dwa razy, a pół sekundy na anulowanie jeszcze zostaje. 300 ms to za mało na kliknięcie. Jeśli ważniejsze jest anulowanie, ustaw 0 albo wydłuż `Zapowiedź przed zmianą` (ale dłuższa zapowiedź pogarsza wyniki: przy 1500 ms zbliżenie mówcy spada z 81 do 79% i z 75 do 73%).
 
 ### Równe oceny
 
@@ -158,7 +174,7 @@ Gdy kilka scen ma tę samą ocenę, wygrywa ta, która pokazuje więcej osób, p
 
 ### Dlaczego zapowiedź 1000 ms
 
-Na obu nagraniach testowych daje mniej cięć i więcej zbliżeń mówcy niż 500 ms (tabele niżej), a Ty masz sekundę na anulowanie. Krótkie dźwięki odsiewa wcześniej czas do uznania mowy.
+Na obu nagraniach testowych daje mniej cięć i więcej zbliżeń mówcy niż 500 ms (tabele niżej), a Ty masz czas na anulowanie (od 0.2.1 pół sekundy, patrz wyżej). Krótkie dźwięki odsiewa wcześniej czas do uznania mowy.
 
 ### Przykład z liczbami
 
@@ -172,7 +188,7 @@ Mówi Anna:
 | Ogólne | 1 | 0 | 0,5 | (5 + 0 + 0,5) / 9 = 0,61 |
 | Marek | 0 | 0 | 0,75 | 0,75 / 9 = 0,08 |
 
-Na Programie jest Ogólne. Anna prowadzi o 0,36, więcej niż 0,15. Wtyczka zapowiada scenę Anny i po 1000 ms tnie.
+Na Programie jest Ogólne. Anna prowadzi o 0,36, więcej niż 0,15. Po 500 ms wtyczka zapowiada scenę Anny, a po kolejnych 500 ms tnie.
 
 Cisza: Ogólne 0,67, zbliżenia 0,36. Po najkrótszym ujęciu wraca ujęcie ogólne.
 
@@ -233,17 +249,22 @@ Domyślnie wyłączone (0). Gdy włączone: po tym czasie wtyczka pokazuje inną
 | Najdłuższe ujęcie | 0 do 120000 ms | 0 (bez limitu) |
 | Przewaga do zmiany | 0 do 0,5 | 0,15 |
 | Zapowiedź przed zmianą | 0 do 5000 ms | 1000 |
+| Pewność przed zapowiedzią | 0 do 5000 ms | 500 |
 | Twój wybór sceny | 1000 do 60000 ms | 8000 |
 
-Razem z narzędziami to 24 pola.
+Razem z narzędziami to 25 pól.
 
 ## Strojenie na nagraniu
 
-Narzędzie `examples/evaluate.rs` przepuszcza paczkę symulacji przez realizator bez Bridge i w kilka sekund mówi, co trafiłoby na Program. Czas jest wirtualny, poziomy liczone jak w Bridge, każde cięcie przyjęte. Obrazów nie ma, więc zasłonięcie i twarz nie działają.
+Narzędzie `examples/evaluate.rs` przepuszcza paczkę symulacji przez realizator bez Bridge i w kilka sekund mówi, co trafiłoby na Program. Czas jest wirtualny, poziomy liczone jak w Bridge, każde cięcie przyjęte. Bez `--pictures` obrazów nie ma, więc zasłonięcie i twarz nie działają.
+
+Z `--pictures` narzędzie dekoduje przez `ffmpeg` obrazy pierwszych 6 kamer (tyle daje Bridge) i podaje je wtyczce jak w pracy; twarz wymaga `MOONBASE_FACE_DIR` z modelami. `--events` wypisuje, kiedy kamera została uznana za zasłoniętą lub bez twarzy i co stało się z każdą zapowiedzią. Na paczce z zakłóceniami dało te same cięcia „zasłonięty obiektyw” i „brak twarzy” co prawdziwy Bridge, z czasami różnymi o około sekundę.
 
 ```bash
 cargo run --release --example evaluate -- ../symulacje/ami-IS1009a-3min --phases 5
 cargo run --release --example evaluate -- ../symulacje/ami-IS1009a-3min --set speaker.overlapMs=500
+MOONBASE_FACE_DIR=$PWD/.cache/models/linux-x86_64 \
+    cargo run --release --example evaluate -- ../symulacje/ami-IS1009a-3min-zaklocenia --pictures --events
 ```
 
 `--set klucz=wartość` zmienia ustawienie, `--json` daje wynik dla skryptów, `--trace 19-28` pokazuje poziomy i mówiących odczyt po odczycie, `--phases 5` uśrednia pięć przebiegów z przesuniętymi odczytami.
@@ -261,7 +282,7 @@ Sprawdzenie narzędzia (na wersji 0.1.0): po podaniu mu poziomów zapisanych z p
 | Ustawienia | Cięć | Mediana ujęcia | Zbliżenie mówcy | Ogólne z mówcą | Mówca na Programie | Kto inny | Opóźnienie | Zmian bez zbliżenia |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0.1.0 | 34 | 4,0 s | 38% | 55% | 93% | 7% | 4,6 s | 3,8 z 13 |
-| **0.2.0 domyślne** | 19 | 6,8 s | **81%** | 4% | **86%** | 14% | 1,3 s | 1 z 13 |
+| **0.2.0 i 0.2.1 domyślne** | 19 | 6,8 s | **81%** | 4% | **86%** | 14% | 1,3 s | 1 z 13 |
 | Rozmowa naraz 0 | 32 | 4,5 s | 61% | 29% | 90% | 10% | 2,9 s | 2 z 13 |
 | Rozmowa naraz 500 | 27 | 4,5 s | 70% | 20% | 90% | 10% | 2,3 s | 1,2 z 13 |
 | Zapowiedź 500 | 29 | 4,8 s | 76% | 8% | 83% | 17% | 1,3 s | 1 z 13 |
@@ -272,7 +293,7 @@ Sprawdzenie narzędzia (na wersji 0.1.0): po podaniu mu poziomów zapisanych z p
 | Ustawienia | Cięć | Mediana ujęcia | Zbliżenie mówcy | Ogólne z mówcą | Mówca na Programie | Kto inny | Opóźnienie | Zmian bez zbliżenia |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0.1.0 | 172 | 3,6 s | 40% | 51% | 91% | 9% | 3,2 s | 11,2 z 43 |
-| **0.2.0 domyślne** | 104 | 4,7 s | **75%** | 9% | **84%** | 16% | 1,9 s | 1,6 z 43 |
+| **0.2.0 i 0.2.1 domyślne** | 104 | 4,7 s | **75%** | 9% | **84%** | 16% | 1,9 s | 1,6 z 43 |
 | Rozmowa naraz 0 | 130 | 4,4 s | 60% | 29% | 89% | 11% | 2,7 s | 4,8 z 43 |
 | Rozmowa naraz 500 | 116 | 4,4 s | 68% | 19% | 88% | 12% | 2,3 s | 2,8 z 43 |
 | Zapowiedź 500 | 143 | 3,6 s | 69% | 15% | 84% | 16% | 1,8 s | 1,8 z 43 |
@@ -286,6 +307,7 @@ Sprawdzenie narzędzia (na wersji 0.1.0): po podaniu mu poziomów zapisanych z p
 - **Czas do uznania mowy 300 ms**: więcej niż jedna sylaba albo stuknięcie, mniej niż krótkie zdanie. 200 do 400 ms dają prawie to samo.
 - **Rozmowa naraz 1500 ms**: dłużej niż "mhm" i "no tak", krócej niż prawdziwa wymiana zdań. Od 1500 do 3000 ms wynik prawie się nie zmienia.
 - **Zapowiedź 1000 ms**: mniej cięć, więcej zbliżeń, czas na anulowanie.
+- **Pewność przed zapowiedzią 500 ms** (nowe w 0.2.1): ponad dwa razy mniej zapowiedzi bez cięcia, cięcia bez zmian (tabela wyżej).
 - **Próg mowy -40 dB** bez zmian.
 
 To nagranie to spotkanie ze słuchawkami, nie podcast. W swoim pokoju sprawdź przede wszystkim próg i przesłuch.
@@ -296,12 +318,33 @@ To nagranie to spotkanie ze słuchawkami, nie podcast. W swoim pokoju sprawdź p
 | --- | --- |
 | Za często ujęcie ogólne | zwiększ `Rozmowa naraz` (2500); zmniejsz `Przesłuch` (8) |
 | Ogólne nie pojawia się, choć rozmawiają, albo mówcy często nie ma w kadrze | zmniejsz `Rozmowa naraz` (500); zwiększ `Przesłuch` (15) |
-| Za wolno reaguje | zmniejsz `Zapowiedź przed zmianą` (500), potem `Najkrótsze ujęcie` (2000) i `Czas do uznania mowy` (200) |
+| Za wolno reaguje | zmniejsz `Zapowiedź przed zmianą` (500; wtedy też `Pewność przed zapowiedzią` na 200, żeby została zapowiedź), potem `Najkrótsze ujęcie` (2000) i `Czas do uznania mowy` (200) |
 | Za dużo skacze | zwiększ `Najkrótsze ujęcie` (4000), potem `Zapowiedź przed zmianą` (1500) |
+| Pole „Następna” miga zapowiedziami, które znikają | zwiększ `Pewność przed zapowiedzią` (700) |
+| Za mało czasu na anulowanie | zmniejsz `Pewność przed zapowiedzią` (200 albo 0) |
 | Cięcia na osobę, która milczy | zmniejsz `Przesłuch` (8) albo podnieś `Próg mowy` (o 3 do 5 dB); włącz bramkę szumów w kanale |
 | Cicha osoba nie jest zauważana | obniż `Próg mowy` (-45) albo podgłośnij jej kanał; zwiększ `Przesłuch` |
 
 Próg ustaw tak, żeby w "Mowa" na tablicy nic się nie świeciło, gdy wszyscy milczą.
+
+## Próba z zakłóconymi kamerami
+
+Paczka `symulacje/ami-IS1009a-3min-zaklocenia` to trzyminutówka z zepsutymi zbliżeniami (rozkład w jej `OPIS.md`). Prawdziwy Bridge z wtyczką, 180 s, Linux w WSL, 27.12.2026, wersja 0.2.1:
+
+| Zakłócenie (od-do w s) | Sygnał po | Cięcie po | Dokąd i z jakim powodem | Potem |
+| --- | --- | --- | --- | --- |
+| dłoń na zbliżeniu 2 (6-26) | 1,1 s | 2,1 s | ogólne 3, „zasłonięty obiektyw” | sygnał znika 2,4 s po końcu; powrót, gdy osoba 2 znów mówi |
+| stop-klatka na zbliżeniu 4 (36-56) | brak | brak | Program zachowuje się jak na czystej paczce | |
+| czarne zbliżenie 1 (94-114) | 1,2 s | 2,7 s (czekał na najkrótsze ujęcie) | ogólne 3, „zasłonięty obiektyw” | znika po 2,2 s; powrót na osobę 1 |
+| regał zamiast osoby 3 (114,5-132) | 2,5 s | nie było go na Programie | gdy osoba 3 mówi, idzie ogólne 3 zamiast jej zbliżenia | znika po 0,8 s |
+| tułów zamiast osoby 4 (133-149) | 4,5 s | 5,3 s | ogólne 3, „brak twarzy” | znika po 0,8 s; osoba 4 już nie mówiła, więc bez powrotu |
+| ściana zamiast osoby 1 (154-174) | 2,5 s | 3,5 s | ogólne 3, „brak twarzy” | znika po 1,5 s; powrót na osobę 1 |
+
+Na czystej paczce nie było ani jednego „brak twarzy” ani „zasłonięty obiektyw”. Na czystych 14 minutach (narzędzie z `--pictures`) takie sygnały pojawiały się, gdy na obrazie naprawdę nie było twarzy (osoba wyszła z kadru albo mocno się pochyliła) i raz, gdy kamera oddawała jednolity niebieski obraz.
+
+Stop-klatka z twarzą celowo nic nie robi: to ani zasłonięcie, ani brak twarzy, a API 1 nie ma na nią sygnału.
+
+Częściowo widoczna twarz (broda, usta) może wystarczyć modelowi: przy przycięciu do tułowia reakcja trwała 5 s zamiast 3, bo osoba chwilami się pochylała.
 
 ## Obrazy z kamer
 
@@ -350,7 +393,7 @@ Logika nie używa zegara ani sieci: czas dostaje jako liczbę. Dzięki temu test
 ```bash
 just lint          # format i clippy
 just test          # testy
-just package       # Linux: dist/moonbase-podcast-0.2.0-linux-x86_64/ i .tar.gz
+just package       # Linux: dist/moonbase-podcast-0.2.1-linux-x86_64/ i .tar.gz
 just package-win   # Windows (z WSL, przez cargo-xwin): folder i .zip
 ```
 
@@ -381,13 +424,15 @@ Sprawdzone 26.12.2026:
 - Jedno wykrywanie twarzy (mediana, jeden wątek): 8 ms na Linuksie, 8 do 18 ms na Windows w dwóch próbach. Ładowanie modelu: 50 do 150 ms.
 - Manifest z obu paczek przeszedł sprawdzenie kodem Bridge z gałęzi wtyczek (stan z tego dnia).
 
-Wersja 0.2.0, sprawdzona 27.12.2026: testy jednostkowe i manifestu na Linuksie (WSL); testy z udawanym Bridge na programach z obu paczek (program Windows uruchomiony z WSL na tym samym komputerze, bez modelu twarzy). Testów z modelem twarzy nie powtórzono.
+Wersja 0.2.1, sprawdzona 27.12.2026: testy jednostkowe, manifestu i z udawanym Bridge oraz testy z modelem twarzy na Linuksie (WSL); testy z udawanym Bridge na programach z obu paczek (program Windows uruchomiony z WSL na tym samym komputerze, bez modelu twarzy); próba pod prawdziwym Bridge na Linuksie (wyżej).
 
 ## Znane ograniczenia i czego nie sprawdzono
 
 Nie sprawdzono:
 
-- wersji 0.2.0 pod prawdziwym Bridge (0.1.0 działała pod nim na nagranych kamerach i mikrofonach; 0.2.0 sprawdzono narzędziem i testami),
+- wersji 0.2.1 pod prawdziwym Bridge na Windows i z kartą graficzną (próby były w WSL, obraz rysował procesor),
+- testów z modelem twarzy w wersji 0.2.1 na Windows,
+- kamery zasłoniętej prawdziwą dłonią (zakłócenia zrobiono w nagraniu),
 - prawdziwych kamer, mikrofonów podcastowych ani prawdziwego pokoju: progi dobrano na jednym nagraniu spotkania ze słuchawkami,
 - zużycia procesora i pamięci całej wtyczki,
 - komputera z Windows bez Visual C++ Redistributable,

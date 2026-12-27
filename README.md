@@ -42,9 +42,11 @@ checks size and SHA-256 (pins in `tools/pins.sh`). No binary or model is in git.
 The host tests can run on another system than the one that built them: set
 `MOONBASE_PLUGIN_PROGRAM` to the program to test.
 
-`cargo run --release --example evaluate -- <pack dir> [--set key=value] [--phases 5] [--json]`
-plays a simulation pack (`symulacja.json` and WAV files) through the director on a virtual clock and
-says what Program would have shown. It is a development tool and is not in the packages.
+`cargo run --release --example evaluate -- <pack dir> [--set key=value] [--phases 5] [--json]
+[--pictures] [--events]` plays a simulation pack through the director on a virtual clock and says
+what Program would have shown. `--pictures` also feeds camera pictures (needs `ffmpeg`, and
+`MOONBASE_FACE_DIR` for faces); `--events` lists covered or faceless cameras and every
+announcement. It is a development tool and is not in the packages.
 
 ## Settings
 
@@ -55,7 +57,8 @@ says what Program would have shown. It is a development tool and is not in the p
 | `minShotMs` | 500..20000 ms | 3000 | Shortest shot |
 | `maxShotMs` | 0..120000 ms | 0 (off) | Longest shot |
 | `switchMargin` | 0..0.5 | 0.15 | Lead a scene needs to take over |
-| `cutDelayMs` | 0..5000 ms | 1000 | Announcement before a cut |
+| `cutDelayMs` | 0..5000 ms | 1000 | A scene leads this long before the cut |
+| `announceAfterMs` | 0..5000 ms | 500 | It is announced after leading this long (at most `cutDelayMs`); 0 = at once |
 | `operatorHoldMs` | 1000..60000 ms | 8000 | How long the operator's pick and a cancel are respected |
 | `speaker.enabled`, `.weight` | on/off, 0..5 | on, 5 | Who speaks |
 | `speaker.thresholdDb` | -60..0 dB | -40 | Level from which sound is speech |
