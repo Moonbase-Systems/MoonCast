@@ -30,6 +30,8 @@ pub struct Config {
     pub max_shot_ms: u64,
     pub switch_margin: f64,
     pub cut_delay_ms: u64,
+    /// A scene leads this long before it is announced; counts at most `cut_delay_ms`.
+    pub announce_after_ms: u64,
     pub operator_hold_ms: u64,
     pub speaker: Tool,
     pub speech_threshold_db: f64,
@@ -81,6 +83,7 @@ impl Config {
         let max_shot_ms = millis(number("maxShotMs", 0.0, 0.0, 120_000.0));
         let switch_margin = number("switchMargin", 0.15, 0.0, 0.5);
         let cut_delay_ms = millis(number("cutDelayMs", 1000.0, 0.0, 5000.0));
+        let announce_after_ms = millis(number("announceAfterMs", 500.0, 0.0, 5000.0));
         let operator_hold_ms = millis(number("operatorHoldMs", 8000.0, 1000.0, 60_000.0));
         let speech_threshold_db = number("speaker.thresholdDb", -40.0, -60.0, 0.0);
         let speaker_hold_ms = millis(number("speaker.holdMs", 1000.0, 0.0, 5000.0));
@@ -109,6 +112,7 @@ impl Config {
             max_shot_ms,
             switch_margin,
             cut_delay_ms,
+            announce_after_ms,
             operator_hold_ms,
             speaker: tool("speaker", weights[0]),
             speech_threshold_db,

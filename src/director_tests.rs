@@ -262,7 +262,7 @@ fn alternating_speakers_switch_at_most_once_per_min_shot() {
 fn a_cut_is_announced_and_then_made() {
     let mut rig = Rig::new("auto", WIDE, &[]);
     let cuts = rig.run(0, 2000, anna_speaks);
-    assert_eq!(rig.nexts(), [(0, Some(ANNA), Some(1000))]);
+    assert_eq!(rig.nexts(), [(500, Some(ANNA), Some(500))]);
     assert_eq!(brief(&cuts), [(1000, ANNA, "speaker")]);
     assert_eq!(cuts[0].next.as_deref(), Some("n-1"));
 }
@@ -270,7 +270,11 @@ fn a_cut_is_announced_and_then_made() {
 #[test]
 fn during_the_shortest_shot_the_announcement_counts_down_the_rest() {
     // Shorter than the voice hold, so that the wide shot is announced in between.
-    let mut rig = Rig::new("auto", WIDE, &[("cutDelayMs", 500.into())]);
+    let mut rig = Rig::new(
+        "auto",
+        WIDE,
+        &[("cutDelayMs", 500.into()), ("announceAfterMs", 0.into())],
+    );
     rig.run(0, 1000, anna_speaks);
     // Marek takes over right after the cut at 500; Anna's hold ends at 2000.
     let cuts = rig.run(1050, 6000, |_| (QUIET, LOUD));
@@ -286,7 +290,11 @@ fn a_lead_that_is_lost_withdraws_the_announcement() {
     let mut rig = Rig::new(
         "auto",
         WIDE,
-        &[("cutDelayMs", 2000.into()), ("speaker.holdMs", 0.into())],
+        &[
+            ("cutDelayMs", 2000.into()),
+            ("speaker.holdMs", 0.into()),
+            ("announceAfterMs", 0.into()),
+        ],
     );
     assert!(rig.run(0, 500, anna_speaks).is_empty());
     assert!(rig.run(550, 3000, |_| (QUIET, QUIET)).is_empty());
@@ -295,18 +303,51 @@ fn a_lead_that_is_lost_withdraws_the_announcement() {
 
 #[test]
 fn the_operators_pick_is_left_alone_for_the_hold_time() {
-    let mut rig = Rig::auto(WIDE);
+    let mut rig = Rig::new("auto", WIDE, &[("announceAfterMs", 0.into())]);
     rig.run(0, 4000, anna_speaks);
     rig.pick(5000, MAREK);
     let cuts = rig.run(5000, 15_000, anna_speaks);
     assert_eq!(brief(&cuts), [(13_000, ANNA, "speaker")]);
-    // The operator sees the countdown from the start.
+    // With no wait the operator sees the countdown from the start.
     assert_eq!(rig.nexts().last(), Some(&(5000, Some(ANNA), Some(8000))));
 }
 
 #[test]
+fn after_a_wait_the_countdown_starts_shortly_before_a_put_off_cut() {
+    let mut rig = Rig::new("auto", WIDE, &[]);
+    rig.run(0, 4000, anna_speaks);
+    rig.pick(5000, MAREK);
+    let cuts = rig.run(5000, 15_000, anna_speaks);
+    assert_eq!(brief(&cuts), [(13_000, ANNA, "speaker")]);
+    assert_eq!(rig.nexts().last(), Some(&(12_500, Some(ANNA), Some(500))));
+}
+
+#[test]
+fn a_lead_shorter_than_the_wait_is_never_announced() {
+    let mut rig = Rig::new("auto", WIDE, &[("speaker.holdMs", 0.into())]);
+    assert!(rig.run(0, 450, anna_speaks).is_empty());
+    assert!(rig.run(500, 3000, |_| (QUIET, QUIET)).is_empty());
+    assert!(rig.nexts().is_empty());
+    // The count starts again: the next lead waits its own half second.
+    rig.run(3050, 3600, anna_speaks);
+    assert_eq!(rig.nexts(), [(3550, Some(ANNA), Some(500))]);
+}
+
+#[test]
+fn a_wait_as_long_as_the_announcement_time_cuts_without_one() {
+    let mut rig = Rig::new("auto", WIDE, &[("announceAfterMs", 5000.into())]);
+    let cuts = rig.run(0, 2000, anna_speaks);
+    assert_eq!(brief(&cuts), [(1000, ANNA, "speaker")]);
+    assert!(rig.nexts().is_empty());
+}
+
+#[test]
 fn a_cancelled_scene_is_not_proposed_again_for_the_hold_time() {
-    let mut rig = Rig::new("auto", WIDE, &[("operatorHoldMs", 5000.into())]);
+    let mut rig = Rig::new(
+        "auto",
+        WIDE,
+        &[("operatorHoldMs", 5000.into()), ("announceAfterMs", 0.into())],
+    );
     rig.run(0, 200, anna_speaks);
     let cancel = Incoming::NextCancelled(NextCancelled { id: "n-1".to_owned() });
     rig.director.handle(cancel, 200);
@@ -344,7 +385,7 @@ fn a_cut_without_an_answer_is_tried_again() {
 
 #[test]
 fn no_cut_and_no_announcement_without_can_cut() {
-    let mut rig = Rig::new("manual", WIDE, &[]);
+    let mut rig = Rig::new("manual", WIDE, &[("announceAfterMs", 0.into())]);
     assert!(rig.run(0, 3000, anna_speaks).is_empty());
     assert!(rig.nexts().is_empty());
     assert!(rig.score(ANNA) > 0.9, "scores go on in manual mode");
@@ -408,7 +449,11 @@ fn an_edit_keeps_the_timing_and_another_project_resets_it() {
 
 #[test]
 fn a_long_shot_is_broken_by_the_wide_shot() {
-    let values = [("maxShotMs", 10_000.into()), ("cutDelayMs", 500.into())];
+    let values = [
+        ("maxShotMs", 10_000.into()),
+        ("cutDelayMs", 500.into()),
+        ("announceAfterMs", 0.into()),
+    ];
     let mut rig = Rig::new("auto", ANNA, &values);
     let cuts = rig.run(0, 14_000, anna_speaks);
     assert_eq!(
@@ -427,7 +472,11 @@ fn a_long_wide_shot_in_silence_stays() {
 
 #[test]
 fn a_new_setting_takes_effect_and_announces_again() {
-    let mut rig = Rig::new("auto", WIDE, &[("cutDelayMs", 5000.into())]);
+    let mut rig = Rig::new(
+        "auto",
+        WIDE,
+        &[("cutDelayMs", 5000.into()), ("announceAfterMs", 0.into())],
+    );
     rig.run(0, 1000, anna_speaks);
     let mut out = Vec::new();
     rig.director.set_config(set(&[("cutDelayMs", 200.into())]), &mut out);

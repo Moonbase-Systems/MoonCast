@@ -92,6 +92,23 @@ fn the_manifest_follows_the_standard() {
     ] {
         assert_eq!(manifest["run"][machine]["program"], program);
     }
+    let general: Vec<&str> = manifest["fields"]
+        .as_array()
+        .expect("fields")
+        .iter()
+        .filter_map(|field| field["id"].as_str())
+        .collect();
+    assert_eq!(
+        general,
+        [
+            "minShotMs",
+            "maxShotMs",
+            "switchMargin",
+            "cutDelayMs",
+            "announceAfterMs",
+            "operatorHoldMs"
+        ]
+    );
     let tools: Vec<&str> = manifest["tools"]
         .as_array()
         .expect("tools")

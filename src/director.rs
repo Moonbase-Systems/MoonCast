@@ -1,5 +1,6 @@
 //! The director: messages and pictures in, messages out. It decides which scene goes on Program
-//! and when: it announces the scene (`next`), keeps checking that it still leads, then cuts.
+//! and when: a scene has to lead for `cutDelayMs` before the cut. It is announced (`next`) once it
+//! has led for `announceAfterMs` of that time, so that a lead that does not last is never announced.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -33,6 +34,13 @@ struct Plan {
     at_ms: u64,
     /// It is there because the shot got too long, not because another scene leads.
     long_shot: bool,
+}
+
+/// The scene that leads, and since when: not announced until it has led long enough.
+#[derive(Debug, Clone)]
+struct Leader {
+    scene_id: String,
+    since_ms: u64,
 }
 
 /// A cut without its answer yet.
@@ -99,6 +107,7 @@ pub struct Director {
 
     scores: Vec<Score>,
     plan: Option<Plan>,
+    leader: Option<Leader>,
     pending: Option<Pending>,
     /// The operator's pick is left alone until then.
     hold_until_ms: u64,
@@ -281,7 +290,9 @@ impl Director {
         self.blocked.insert(scene_id, until);
     }
 
+    /// Takes the announcement back and starts the count of the leading scene again.
     fn withdraw(&mut self, out: &mut Vec<Outgoing>) {
+        self.leader = None;
         if self.plan.take().is_some() {
             out.push(Outgoing::Next {
                 id: None,
@@ -360,7 +371,24 @@ impl Director {
             }
             return;
         }
-        let at_ms = now_ms.saturating_add(self.config.cut_delay_ms).max(wish.earliest_ms);
+        let since_ms = self
+            .leader
+            .take()
+            .filter(|leader| leader.scene_id == wish.scene_id)
+            .map_or(now_ms, |leader| leader.since_ms);
+        let delay = self.config.cut_delay_ms;
+        let at_ms = since_ms.saturating_add(delay).max(wish.earliest_ms);
+        // Announced for what is left of `delay` after the wait, so also not long before a cut that
+        // the shortest shot or the operator's hold puts off. No wait: announced at once.
+        let wait = self.config.announce_after_ms.min(delay);
+        if wait > 0 && now_ms.saturating_add(delay - wait) < at_ms {
+            self.withdraw(out);
+            self.leader = Some(Leader {
+                scene_id: wish.scene_id,
+                since_ms,
+            });
+            return;
+        }
         let reason = self.reason(&wish.scene_id, wish.long_shot, now_ms);
         if at_ms <= now_ms {
             self.cut(wish.scene_id, None, reason, now_ms, out);
@@ -388,6 +416,7 @@ impl Director {
 
     fn cut(&mut self, scene_id: String, next: Option<String>, reason: Reason, now_ms: u64, out: &mut Vec<Outgoing>) {
         self.plan = None;
+        self.leader = None;
         self.pending = Some(Pending {
             scene_id: scene_id.clone(),
             sent_ms: now_ms,

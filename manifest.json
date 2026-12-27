@@ -9,7 +9,7 @@
     "pl": "Pokazuje osobę, która mówi. Schodzi z zasłoniętej kamery i z kadru bez twarzy.",
     "en": "Shows who speaks. Leaves a covered camera and a picture without a face."
   },
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "MoonBase",
   "run": {
     "windows-x86_64": {
@@ -91,8 +91,25 @@
       "unit": "ms",
       "default": 1000,
       "description": {
-        "pl": "Nowa scena musi tyle prowadzić, a Ty widzisz zapowiedź i możesz ją anulować.",
-        "en": "The new scene must lead this long; you see it announced and can cancel it."
+        "pl": "Nowa scena musi tyle prowadzić, zanim nastąpi zmiana.",
+        "en": "The new scene must lead this long before the cut."
+      }
+    },
+    {
+      "id": "announceAfterMs",
+      "type": "slider",
+      "name": {
+        "pl": "Pewność przed zapowiedzią",
+        "en": "Lead before announcing"
+      },
+      "min": 0,
+      "max": 5000,
+      "step": 100,
+      "unit": "ms",
+      "default": 500,
+      "description": {
+        "pl": "Tyle nowa scena musi prowadzić, zanim zobaczysz zapowiedź. Więcej = mniej fałszywych zapowiedzi, mniej czasu na anulowanie (zostaje „Zapowiedź przed zmianą” minus to). 0 = zapowiedź od razu.",
+        "en": "How long a new scene must lead before it is announced. More = fewer false announcements, less time to cancel (what is left of the announcement time). 0 = announced at once."
       }
     },
     {
